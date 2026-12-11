@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Spectrum } from '../engine/types';
 
 interface FrequencyPlotProps {
@@ -20,9 +20,14 @@ function fmtFreq(v: number): string {
 
 export function FrequencyPlot({ spectrum, width, height }: FrequencyPlotProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [auto, setAuto] = useState(true);
+  const [view, setView] = useState<{ f0: number; f1: number } | null>(null);
+  const [panning, setPanning] = useState(false);
+  const drag = useRef<{ startX: number; f0: number; f1: number } | null>(null);
 
   const pw = width - MARGIN.left - MARGIN.right;
   const ph = height - MARGIN.top - MARGIN.bottom;
+  const nyquist = spectrum ? spectrum.sampleRate / 2 : 0;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -52,18 +57,27 @@ export function FrequencyPlot({ spectrum, width, height }: FrequencyPlotProps) {
     const sr = spectrum.sampleRate;
     const lastBin = n >> 1;
     const binWidth = sr / n;
+    const nyq = sr / 2;
+
+    const f0 = auto || !view ? 0 : view.f0;
+    const f1 = auto || !view ? nyq : view.f1;
 
     const db = new Float32Array(lastBin + 1);
-    let dMin = Infinity;
-    let dMax = -Infinity;
     for (let k = 0; k <= lastBin; k++) {
       const re = spectrum.bins[k * 2];
       const im = spectrum.bins[k * 2 + 1];
       const mag = Math.sqrt(re * re + im * im) / n;
-      const v = mag > 0 ? 20 * Math.log10(mag) : -300;
-      db[k] = v;
-      if (v < dMin) dMin = v;
-      if (v > dMax) dMax = v;
+      db[k] = mag > 0 ? 20 * Math.log10(mag) : -300;
+    }
+
+    const k0 = Math.max(0, Math.floor(f0 / binWidth));
+    const k1 = Math.min(lastBin, Math.ceil(f1 / binWidth));
+
+    let dMin = Infinity;
+    let dMax = -Infinity;
+    for (let k = k0; k <= k1; k++) {
+      if (db[k] < dMin) dMin = db[k];
+      if (db[k] > dMax) dMax = db[k];
     }
     if (!Number.isFinite(dMin) || !Number.isFinite(dMax)) {
       dMin = -100;
@@ -80,7 +94,7 @@ export function FrequencyPlot({ spectrum, width, height }: FrequencyPlotProps) {
     yMin -= pad;
     yMax += pad;
 
-    const tx = (f: number) => MARGIN.left + (f / (sr / 2)) * pw;
+    const tx = (f: number) => MARGIN.left + ((f - f0) / (f1 - f0)) * pw;
     const ty = (v: number) => MARGIN.top + ((yMax - v) / (yMax - yMin)) * ph;
 
     ctx.lineWidth = 1;
@@ -103,7 +117,7 @@ export function FrequencyPlot({ spectrum, width, height }: FrequencyPlotProps) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
     for (let t = 0; t <= 5; t++) {
-      const f = ((sr / 2) * t) / 5;
+      const f = f0 + ((f1 - f0) * t) / 5;
       const x = tx(f);
       ctx.beginPath();
       ctx.moveTo(x, MARGIN.top);
@@ -124,10 +138,10 @@ export function FrequencyPlot({ spectrum, width, height }: FrequencyPlotProps) {
     ctx.strokeStyle = '#38d6ee';
     ctx.lineWidth = 1.4;
     ctx.beginPath();
-    for (let k = 0; k <= lastBin; k++) {
+    for (let k = k0; k <= k1; k++) {
       const x = tx(k * binWidth);
       const y = ty(db[k]);
-      if (k === 0) ctx.moveTo(x, y);
+      if (k === k0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     }
     ctx.stroke();
@@ -136,15 +150,65 @@ export function FrequencyPlot({ spectrum, width, height }: FrequencyPlotProps) {
     ctx.strokeStyle = '#2a3448';
     ctx.lineWidth = 1;
     ctx.strokeRect(MARGIN.left + 0.5, MARGIN.top + 0.5, pw - 1, ph - 1);
-  }, [spectrum, width, height, pw, ph]);
+  }, [spectrum, auto, view, width, height, pw, ph]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      if (auto || !spectrum) return;
+      const rect = canvas.getBoundingClientRect();
+      const fx = Math.min(1, Math.max(0, (e.clientX - rect.left - MARGIN.left) / pw));
+      const factor = e.deltaY > 0 ? 1.25 : 1 / 1.25;
+      const nyq = spectrum.sampleRate / 2;
+      setView((v) => {
+        const cur = v ?? { f0: 0, f1: nyq };
+        const span = cur.f1 - cur.f0;
+        const newSpan = Math.min(nyq, Math.max(nyq / 500, span * factor));
+        const anchor = cur.f0 + fx * span;
+        const nf0 = Math.min(Math.max(0, anchor - fx * newSpan), nyq - newSpan);
+        return { f0: nf0, f1: nf0 + newSpan };
+      });
+    };
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    return () => canvas.removeEventListener('wheel', onWheel);
+  }, [auto, spectrum, pw]);
 
   return (
     <div className="plot-wrap">
       <canvas
         ref={canvasRef}
         className="plot-canvas nodrag nowheel"
-        style={{ width, height }}
+        style={{ width, height, cursor: auto ? 'default' : panning ? 'grabbing' : 'grab' }}
+        onPointerDown={(e) => {
+          if (auto || !spectrum) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          const cur = view ?? { f0: 0, f1: nyquist };
+          drag.current = { startX: e.clientX, f0: cur.f0, f1: cur.f1 };
+          setPanning(true);
+        }}
+        onPointerMove={(e) => {
+          const d = drag.current;
+          if (!d || !spectrum) return;
+          const span = d.f1 - d.f0;
+          const df = (-(e.clientX - d.startX) / pw) * span;
+          const nf0 = Math.min(Math.max(0, d.f0 + df), nyquist - span);
+          setView({ f0: nf0, f1: nf0 + span });
+        }}
+        onPointerUp={() => {
+          drag.current = null;
+          setPanning(false);
+        }}
       />
+      <button
+        className={`autoscale-btn nodrag ${auto ? 'on' : ''}`}
+        onClick={() => setAuto((a) => !a)}
+        title="Toggle automatic axis scaling"
+      >
+        autoscale
+      </button>
+      {!auto && <span className="plot-hint">drag: pan · wheel: zoom</span>}
     </div>
   );
 }

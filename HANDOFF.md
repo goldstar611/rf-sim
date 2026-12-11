@@ -74,6 +74,19 @@ jitter. CSS: `.tdrop` (positioning + open-state accent), `.tmenu` /
 canvas. Discussed and deferred: single "Add block" menu, filter box,
 Ctrl+K palette, side drawer.
 
+### Later in the same session: FrequencyPlot autoscale + pan/zoom
+
+User request: the freq graph lacked an autoscale button and manual zoom.
+Ported TimePlot's interaction model verbatim into `FrequencyPlot.tsx`:
+same `autoscale` toggle button; OFF enables wheel zoom around the cursor
+frequency (1.25× per notch, span clamped to full band … (Fs/2)/500) and
+drag-to-pan (pointer capture, grab/grabbing cursor); ON shows the full
+0…Fs/2 band and ignores any view (same semantics as TimePlot — the view
+persists across toggles). The dB axis auto-fits the **visible** bins
+(120 dB window cap kept), so zooming into a band reveals that band's noise
+floor; trace and x-axis ticks cover only the visible bin range. UI-only
+change — no engine edits.
+
 ## Previous session (code review + resampler / rate policy)
 
 1. **Code review + AGENTS.md creation** — full review of all sources; findings
@@ -120,8 +133,6 @@ Ctrl+K palette, side drawer.
   today without the time-domain work.
 - **FFT is single-frame**: takes the first `size` samples of its input; no
   framing/overlap/STFT. Frame-based analysis is the natural next step.
-- **FrequencyPlot has no pan/zoom** (always autoscaled, 120 dB window cap);
-  add manual zoom if narrow-band inspection becomes annoying.
 - **UI cleanup deferred by user** (good work, later session):
 - **Parameterless blocks look clipped**: `resampler` (no params) renders a
   ~30 px node while `PORT_TOP = 46` puts its handles below the node edge.

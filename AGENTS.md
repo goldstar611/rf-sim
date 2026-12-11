@@ -65,7 +65,7 @@ src/components/
   Knob.tsx         draggable SVG knob (log/linear, step, shift=fine, dblclick=reset)
   ParamControls.tsx knob/number/select widgets from ParamDef
   TimePlot.tsx     canvas waveform with pan/zoom/autoscale
-  FrequencyPlot.tsx canvas spectrum (dB magnitude, 0…Fs/2, autoscaled, no pan/zoom)
+  FrequencyPlot.tsx canvas spectrum (dB magnitude, autoscale toggle; wheel zoom + drag pan when off)
   Toolbar.tsx      per-category add-block dropdowns + global Fs/duration settings
 scripts/smoke.ts   engine assertions (run with tsx)
 ```
