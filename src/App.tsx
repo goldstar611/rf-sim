@@ -10,6 +10,7 @@ import {
 import '@xyflow/react/dist/style.css';
 import { BlockNode } from './components/BlockNode';
 import { Toolbar } from './components/Toolbar';
+import { getBlock } from './engine/registry';
 import { useRFStore } from './state/store';
 
 const nodeTypes: NodeTypes = { block: BlockNode };
@@ -23,9 +24,22 @@ function Flow() {
 
   const isValidConnection = (connection: Connection | Edge): boolean => {
     const targetHandle = connection.targetHandle ?? null;
-    return !edges.some(
+    const wired = edges.some(
       (e) => e.target === connection.target && (e.targetHandle ?? null) === targetHandle,
     );
+    if (wired) return false;
+    const sourceNode = nodes.find((n) => n.id === connection.source);
+    const targetNode = nodes.find((n) => n.id === connection.target);
+    const outPort = sourceNode
+      ? getBlock(sourceNode.data.blockType)?.outputs.find(
+          (p) => p.key === (connection.sourceHandle ?? 'signal'),
+        )
+      : undefined;
+    const inPort = targetNode
+      ? getBlock(targetNode.data.blockType)?.inputs.find((p) => p.key === targetHandle)
+      : undefined;
+    if (outPort && inPort && outPort.domain !== inPort.domain) return false;
+    return true;
   };
 
   return (

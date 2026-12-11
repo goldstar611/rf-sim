@@ -14,8 +14,9 @@ restore the invariant or rewrite the statement to match the new reality.
 A browser-based RF (radio frequency) block-diagram simulator. Users compose a
 signal-processing graph on a React Flow canvas (drag blocks, wire ports, tweak
 knob parameters) and the engine evaluates the graph offline (not real-time)
-into sample buffers that are rendered as time-domain waveforms on canvas
-plots. Entirely client-side; no backend, no persistence, no network calls.
+into sample buffers and spectra that are rendered as time-domain waveforms and
+frequency-domain magnitude plots on canvas. Entirely client-side; no backend,
+no persistence, no network calls.
 
 ## Stack
 
@@ -40,8 +41,8 @@ npx -y tsx scripts/smoke.ts   # engine smoke tests (plain `node` fails: extensio
 ```
 
 - There is no test framework; `scripts/smoke.ts` asserts engine correctness
-  (AM math vs closed-form reference, cycle detection, partial graphs) and
-  exits non-zero on failure.
+  (AM math vs closed-form reference, cycle detection, partial graphs, FFT
+  peak/round-trip/padding, domain mismatch) and exits non-zero on failure.
 - `dist/` output is fully static. Add `base: './'` to `vite.config.ts` if the
   artifact must open via `file://` (current build uses absolute paths).
 
@@ -49,12 +50,14 @@ npx -y tsx scripts/smoke.ts   # engine smoke tests (plain `node` fails: extensio
 
 ```
 src/engine/        pure DSP core (no React, no DOM)
-  types.ts         Signal, ParamDef, BlockDef, EngineNode/Edge, EvalResult
+  types.ts         Signal, Spectrum, ParamDef, BlockDef, EngineNode/Edge, EvalResult, isSpectrum
   registry.ts      Map<type, BlockDef>; registerBlock/getBlock/listBlocks/defaultParams
   params.ts        shared num() param-coercion helper (used by blocks)
+  fft.ts           in-place iterative radix-2 FFT (interleaved re/im pairs)
   evaluate.ts      topological evaluation of node/edge lists
   blocks/          block implementations, self-register on import
-    sineSource.ts, amModulator.ts, resampler.ts, timeGraph.ts
+    sineSource.ts, amModulator.ts, resampler.ts, timeGraph.ts,
+    fft.ts, ifft.ts, freqGraph.ts
     index.ts       imports all blocks (side-effectful; must be imported before defaultParams/evaluate)
 src/state/store.ts Zustand store: bridges React Flow <-> engine, owns settings & eval results
 src/components/
@@ -62,6 +65,7 @@ src/components/
   Knob.tsx         draggable SVG knob (log/linear, step, shift=fine, dblclick=reset)
   ParamControls.tsx knob/number/select widgets from ParamDef
   TimePlot.tsx     canvas waveform with pan/zoom/autoscale
+  FrequencyPlot.tsx canvas spectrum (dB magnitude, 0…Fs/2, autoscaled, no pan/zoom)
   Toolbar.tsx      add-block buttons + global Fs/duration settings
 scripts/smoke.ts   engine assertions (run with tsx)
 ```
@@ -72,12 +76,21 @@ sinks/plots.
 
 ## Engine contract
 
-- `Signal` = `{ samples: Float32Array, sampleRate, duration }`. `duration`
-  always equals the actual sample span (`samples.length / sampleRate`), not
-  the requested ctx duration.
-- `BlockDef.process(inputs, params, ctx) -> Record<string, Signal | undefined>`.
+- Two signal domains. `Signal` (time) = `{ samples: Float32Array, sampleRate,
+  duration }`; `duration` always equals the actual sample span
+  (`samples.length / sampleRate`), not the requested ctx duration. `Spectrum`
+  (freq) = `{ bins: Float32Array, fftSize, sampleRate }` where `bins` is
+  interleaved re/im pairs (length `2 * fftSize`, bin k at `[2k], [2k+1]`).
+  Edge payloads are `EdgeSignal = Signal | Spectrum`; narrow with the
+  `isSpectrum()` guard (accepts `undefined`).
+- `BlockDef.process(inputs, params, ctx) -> Record<string, EdgeSignal | undefined>`.
   Must be pure/synchronous. Return `{}` when required inputs are missing
   (partial graphs are legal, not errors).
+- Every `PortDef` carries `domain: 'time' | 'freq'`. `evaluate()` errors any
+  node whose incoming signal's domain differs from the target port's declared
+  domain (`errors[id] = 'domain mismatch (...)'`) and skips it;
+  `isValidConnection` in App.tsx rejects cross-domain edges in the UI (it
+  looks up both port defs via the registry).
 - `evaluate()` topologically sorts nodes (Kahn), flags non-reachable nodes as
   `errors[id] = 'cycle detected'`, catches process exceptions per node, and
   wires edges into `inputs[targetHandle]`. **If multiple edges target one
@@ -86,9 +99,10 @@ sinks/plots.
   `isValidConnection` in App.tsx) prevent a second edge into the same target
   handle; rewiring requires deleting the existing edge first.
 - **Sample-rate policy (no implicit resampling):** `evaluate()` checks that
-  all signals reaching one node share a single sample rate; on mismatch it
-  sets `errors[id] = 'sample rate mismatch (...) — connect a resampler
-  block'` and skips the node. The `resampler` block converts any input to
+  all signals reaching one node share a single sample rate (domain mismatches
+  are caught first, so mixed time/freq inputs never reach this check); on
+  mismatch it sets `errors[id] = 'sample rate mismatch (...) — connect a
+  resampler block'` and skips the node. The `resampler` block converts any input to
   `ctx.sampleRate` (pass-through when rates already match). Caveat: it uses
   plain linear interpolation with **no anti-aliasing filter**, so on
   downsample it aliases near Nyquist and on upsample it rolls off near
@@ -105,7 +119,20 @@ sinks/plots.
 | `sineSource`  | Sine Source  | `source`   | –                  | signal  | frequency (knob, 10–50000 Hz, log), amplitude (knob 0–2 V), phase (knob 0–360°) |
 | `amModulator` | AM Modulator | `modulation`| carrier, message  | signal  | modulationIndex (knob 0–1.5, step 0.01)                           |
 | `resampler`   | Resampler    | `utility`  | signal             | signal  | –                                                                 |
+| `fft`         | FFT          | `utility`  | signal (time)      | spectrum (freq) | size (select 256–8192, powers of two, default 1024)         |
+| `ifft`        | IFFT         | `utility`  | spectrum (freq)    | signal (time)   | –                                                          |
 | `timeGraph`   | Time Graph   | `sink`     | signal             | –       | – (renders `TimePlot`)                                             |
+| `freqGraph`   | Freq Graph   | `sink`     | spectrum           | –       | – (renders `FrequencyPlot`)                                        |
+
+FFT/IFFT are explicit time↔frequency converters (not a hidden conversion
+inside the sink) so future frequency-domain processing — e.g. OFDM subcarrier
+mapping — can compose on `Spectrum` directly. The `fft` block takes the first
+`size` samples of its input and zero-pads if shorter; **rectangular window
+only — no window functions yet** (Blackman-Harris is a planned follow-up).
+Invalid `size` values fall back to 1024. `ifft` returns the real part scaled
+by 1/N. Display is 0…Fs/2 only (no fftshift); that is lossless for real
+signals (conjugate symmetry) but fftshift + a complex (I/Q) time domain are
+required before OFDM-style complex signals make sense.
 
 Default graph (built in `store.ts`): carrier 1 kHz + message 100 Hz -> AM
 modulator (μ=0.8) -> time graph. Global settings default: Fs = 100 kHz,
@@ -121,7 +148,7 @@ duration = 20 ms (N = 2000 samples).
    extend `CATEGORY_ORDER` in `Toolbar.tsx` and the `--cat-<name>` /
    `.cat-<name>` / `.tbtn.cat-<name>` rules in `index.css`. Node width is
    232 px unless you extend the special-casing in `BlockNode.tsx`
-   (`timeGraph` is special-cased).
+   (`timeGraph` and `freqGraph` are special-cased to render plots).
 4. Add engine assertions to `scripts/smoke.ts` and verify with
    `npx -y tsx scripts/smoke.ts`.
 
@@ -140,3 +167,8 @@ duration = 20 ms (N = 2000 samples).
 - Do not add dependencies without checking `package.json` first; the runtime
   dependency set is intentionally tiny (react, react-dom, zustand,
   @xyflow/react).
+- `Spectrum.bins` is interleaved `[re0, im0, re1, im1, …]`. When packing a
+  real signal for `fftInPlace`, write samples to **even indices**
+  (`reim[2i] = samples[i]`); never `set()` a sample buffer straight into a
+  bins buffer — it silently transforms even samples as real and odd as
+  imaginary (symptom: spectral energy at 2× the expected bin, with leakage).

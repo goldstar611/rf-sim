@@ -1,5 +1,5 @@
 import { registerBlock } from '../registry';
-import type { BlockDef, EngineContext, ParamValue, Signal } from '../types';
+import type { BlockDef, EdgeSignal, EngineContext, ParamValue } from '../types';
 import { num } from '../params';
 
 const sineSource: BlockDef = {
@@ -7,17 +7,17 @@ const sineSource: BlockDef = {
   label: 'Sine Source',
   category: 'source',
   inputs: [],
-  outputs: [{ key: 'signal', label: 'signal' }],
+  outputs: [{ key: 'signal', label: 'signal', domain: 'time' }],
   params: [
     { key: 'frequency', label: 'Freq', kind: 'knob', default: 1000, min: 10, max: 50000, unit: 'Hz', log: true },
     { key: 'amplitude', label: 'Amp', kind: 'knob', default: 1, min: 0, max: 2, step: 0.01, unit: 'V' },
     { key: 'phase', label: 'Phase', kind: 'knob', default: 0, min: 0, max: 360, unit: '°' },
   ],
   process(
-    _inputs: Record<string, Signal | undefined>,
+    _inputs: Record<string, EdgeSignal | undefined>,
     params: Record<string, ParamValue>,
     ctx: EngineContext,
-  ): Record<string, Signal> {
+  ): Record<string, EdgeSignal> {
     const freq = num(params, 'frequency', 1000);
     const amp = num(params, 'amplitude', 1);
     const phaseDeg = num(params, 'phase', 0);

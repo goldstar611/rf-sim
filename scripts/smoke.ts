@@ -1,6 +1,8 @@
 import { evaluate } from '../src/engine/evaluate';
+import { fftInPlace } from '../src/engine/fft';
 import { defaultParams, registerBlock } from '../src/engine/registry';
 import '../src/engine/blocks';
+import { isSpectrum } from '../src/engine/types';
 import type { BlockDef, EngineEdge, EngineNode, EngineContext } from '../src/engine/types';
 
 let failures = 0;
@@ -20,7 +22,7 @@ const doubleRate: BlockDef = {
   label: 'Double Rate',
   category: 'utility',
   inputs: [],
-  outputs: [{ key: 'signal', label: 'signal' }],
+  outputs: [{ key: 'signal', label: 'signal', domain: 'time' }],
   params: [],
   process: (_inputs, _params, c: EngineContext) => {
     const n = Math.round(c.sampleRate * c.duration);
@@ -139,6 +141,126 @@ check(
 );
 check('mismatched node produces no output', Object.keys(mis.results.am ?? {}).length === 0);
 check('no false errors on other nodes', Object.keys(mis.errors).length === 1, JSON.stringify(mis.errors));
+
+console.log('fft core:');
+const impulse = new Float32Array(16);
+impulse[0] = 1;
+fftInPlace(impulse, -1);
+let impulseFlat = true;
+for (let k = 0; k < 8; k++) {
+  if (Math.abs(impulse[k * 2] - 1) > 1e-5 || Math.abs(impulse[k * 2 + 1]) > 1e-5) impulseFlat = false;
+}
+check('impulse -> flat unit spectrum', impulseFlat);
+
+console.log('fft block (coherent tone):');
+const toneFreq = (10 * ctx.sampleRate) / 1024;
+const specNodes: EngineNode[] = [
+  { id: 'tone', type: 'sineSource', params: { ...defaultParams('sineSource'), frequency: toneFreq } },
+  { id: 'ff', type: 'fft', params: { size: '1024' } },
+  { id: 'fg', type: 'freqGraph', params: {} },
+];
+const specEdges: EngineEdge[] = [
+  { id: 's1', source: 'tone', sourceHandle: 'signal', target: 'ff', targetHandle: 'signal' },
+  { id: 's2', source: 'ff', sourceHandle: 'spectrum', target: 'fg', targetHandle: 'spectrum' },
+];
+const specRes = evaluate(specNodes, specEdges, ctx);
+check('fft graph no errors', Object.keys(specRes.errors).length === 0, JSON.stringify(specRes.errors));
+const spec = specRes.results.ff?.spectrum;
+check('fft output is spectrum', isSpectrum(spec));
+check('spectrum fftSize = 1024', isSpectrum(spec) && spec.fftSize === 1024);
+check('spectrum rate = ctx rate', isSpectrum(spec) && spec.sampleRate === ctx.sampleRate);
+
+let peakBin = -1;
+let peakMag = 0;
+let otherMag = 0;
+if (isSpectrum(spec)) {
+  const n = spec.fftSize;
+  for (let k = 0; k <= n / 2; k++) {
+    const re = spec.bins[k * 2];
+    const im = spec.bins[k * 2 + 1];
+    const mag = Math.sqrt(re * re + im * im) / n;
+    if (mag > peakMag) {
+      peakMag = mag;
+      peakBin = k;
+    }
+    if (k !== 10 && mag > otherMag) otherMag = mag;
+  }
+}
+check('peak bin = 10', peakBin === 10, `got ${peakBin}`);
+check('peak magnitude ~0.5', Math.abs(peakMag - 0.5) < 1e-3, `got ${peakMag}`);
+check('off-peak bins quiet', otherMag < 0.01, `got ${otherMag}`);
+
+check('freqGraph input receives spectrum', isSpectrum(specRes.inputs.fg?.spectrum));
+check('freqGraph has no outputs', specRes.results.fg !== undefined && Object.keys(specRes.results.fg).length === 0);
+
+console.log('fft -> ifft round-trip:');
+const rtNodes: EngineNode[] = [
+  { id: 'rt-s', type: 'sineSource', params: defaultParams('sineSource') },
+  { id: 'rt-ff', type: 'fft', params: { size: '1024' } },
+  { id: 'rt-if', type: 'ifft', params: {} },
+];
+const rtEdges: EngineEdge[] = [
+  { id: 'rt1', source: 'rt-s', sourceHandle: 'signal', target: 'rt-ff', targetHandle: 'signal' },
+  { id: 'rt2', source: 'rt-ff', sourceHandle: 'spectrum', target: 'rt-if', targetHandle: 'spectrum' },
+];
+const rt = evaluate(rtNodes, rtEdges, ctx);
+check('round-trip no errors', Object.keys(rt.errors).length === 0, JSON.stringify(rt.errors));
+const rtSrc = rt.results['rt-s']?.signal;
+const rtOut = rt.results['rt-if']?.signal;
+let rtDev = 0;
+let rtRan = false;
+if (!isSpectrum(rtSrc) && !isSpectrum(rtOut) && rtSrc !== undefined && rtOut !== undefined) {
+  rtRan = true;
+  const n = Math.min(1024, rtSrc.samples.length, rtOut.samples.length);
+  for (let i = 0; i < n; i++) {
+    rtDev = Math.max(rtDev, Math.abs(rtSrc.samples[i] - rtOut.samples[i]));
+  }
+}
+check('round-trip reconstructs first 1024 samples', rtRan && rtDev < 1e-4, `maxDev=${rtDev}`);
+
+console.log('fft zero-padding:');
+const padNodes: EngineNode[] = [
+  { id: 'p-s', type: 'sineSource', params: defaultParams('sineSource') },
+  { id: 'p-ff', type: 'fft', params: { size: '256' } },
+];
+const padEdges: EngineEdge[] = [
+  { id: 'p1', source: 'p-s', sourceHandle: 'signal', target: 'p-ff', targetHandle: 'signal' },
+];
+const padRes = evaluate(padNodes, padEdges, { sampleRate: 100000, duration: 0.001 });
+const padSpec = padRes.results['p-ff']?.spectrum;
+check('zero-pad no errors', Object.keys(padRes.errors).length === 0, JSON.stringify(padRes.errors));
+check('zero-pad fftSize = 256', isSpectrum(padSpec) && padSpec.fftSize === 256);
+check('zero-pad bins length = 512', isSpectrum(padSpec) && padSpec.bins.length === 512);
+
+console.log('fft size validation:');
+const badNodes: EngineNode[] = [
+  { id: 'b-s', type: 'sineSource', params: defaultParams('sineSource') },
+  { id: 'b-ff', type: 'fft', params: { size: '777' } },
+];
+const badEdges: EngineEdge[] = [
+  { id: 'b1', source: 'b-s', sourceHandle: 'signal', target: 'b-ff', targetHandle: 'signal' },
+];
+const badRes = evaluate(badNodes, badEdges, ctx);
+const badSpec = badRes.results['b-ff']?.spectrum;
+check('non-power-of-two size falls back to 1024', isSpectrum(badSpec) && badSpec.fftSize === 1024);
+
+console.log('domain mismatch:');
+const domNodes: EngineNode[] = [
+  { id: 'dm-s', type: 'sineSource', params: defaultParams('sineSource') },
+  { id: 'dm-ff', type: 'fft', params: { size: '1024' } },
+  { id: 'dm-am', type: 'amModulator', params: defaultParams('amModulator') },
+];
+const domEdges: EngineEdge[] = [
+  { id: 'dm1', source: 'dm-s', sourceHandle: 'signal', target: 'dm-ff', targetHandle: 'signal' },
+  { id: 'dm2', source: 'dm-ff', sourceHandle: 'spectrum', target: 'dm-am', targetHandle: 'carrier' },
+];
+const domRes = evaluate(domNodes, domEdges, ctx);
+check(
+  'domain mismatch flagged on am',
+  (domRes.errors['dm-am'] ?? '').includes('domain mismatch'),
+  JSON.stringify(domRes.errors),
+);
+check('domain-mismatched node produces no output', Object.keys(domRes.results['dm-am'] ?? {}).length === 0);
 
 if (failures > 0) {
   console.error(`\n${failures} check(s) failed`);

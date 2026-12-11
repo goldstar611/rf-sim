@@ -9,11 +9,57 @@ When you finish a session, update both files.
 ## State of the project
 
 Stable and verified: `npm run lint` clean, `npm run build` succeeds,
-`npx -y tsx scripts/smoke.ts` passes all 23 checks. No git repo initialized;
-no uncommitted-change tracking — diff against the descriptions below if in
-doubt. `dist/` in the tree is current (contains the resampler).
+`npx -y tsx scripts/smoke.ts` passes all 40 checks. Git repo initialized on
+branch `master` with root commit `ac6670f` (initial import of all sources;
+`dist/` and `node_modules/` are gitignored). `dist/` in the tree is current
+(contains the frequency-domain blocks).
 
-## What the last session did (in order)
+## What the last session did (in order) — frequency-domain support
+
+User decision: **explicit FFT/IFFT blocks**, not a hidden time→freq conversion
+inside the sink — communication systems (OFDM) work in the frequency domain,
+so `Spectrum` must compose as a first-class signal between blocks; sinks only
+display. fftshift and a complex (I/Q) time domain were explicitly deferred
+until complex-signal work (real-signal display at 0…Fs/2 is lossless).
+
+1. **Engine types** (`types.ts`) — `Spectrum { bins, fftSize, sampleRate }`
+   with `bins` interleaved re/im pairs (length `2·fftSize`, bin k at
+   `[2k],[2k+1]`); `EdgeSignal = Signal | Spectrum`; `isSpectrum()` guard
+   (accepts `undefined`); `PortDef.domain: 'time' | 'freq'`; `BlockDef.process`
+   and `EvalResult` carry `EdgeSignal`.
+2. **FFT core** (`src/engine/fft.ts`) — in-place iterative radix-2
+   Cooley-Tukey (bit-reversal + butterflies), twiddles computed per stage
+   (no recurrence drift), `sign` param: −1 forward, +1 inverse (unscaled —
+   the ifft block applies 1/N). No new dependency.
+3. **Blocks** — `fft` (utility; `size` select 256–8192 powers of two, invalid
+   values fall back to 1024; takes the first `size` samples, zero-pads if
+   shorter; **rectangular window only**), `ifft` (utility; real part, 1/N;
+   copies bins before transforming to stay pure), `freqGraph` (sink; renders
+   `FrequencyPlot`). Existing blocks updated to typed ports; time-domain
+   blocks also reject `Spectrum` inputs defensively (engine errors first).
+4. **Domain enforcement** — `evaluate()` sets `errors[id] = 'domain mismatch
+   (...)'` and skips a node whose input domain differs from the port's
+   declared domain (checked before the sample-rate check); `isValidConnection`
+   in `App.tsx` rejects cross-domain edges via registry port lookups.
+5. **FrequencyPlot** (`src/components/FrequencyPlot.tsx`) — magnitude in dB
+   (20·log10, normalized by fftSize), x-axis 0…Fs/2, autoscaled y capped to a
+   120 dB window (deep noise floors can't squash structure), no pan/zoom in
+   v1. `BlockNode.tsx` special-cases `freqGraph` like `timeGraph`.
+6. **Smoke tests** — impulse→flat spectrum (core), coherent-tone peak bin /
+   magnitude / off-peak quiet, FFT→IFFT round-trip, zero-padding, size
+   fallback, domain-mismatch error, freqGraph wiring. 40 checks total.
+   Coherent-tone trick: `frequency = k·Fs/N` (bin 10 at Fs=100 kHz, N=1024 →
+   976.5625 Hz) gives ~zero leakage and peak exactly A/2.
+
+**Bug found & fixed during testing:** the `fft` block originally packed input
+with `reim.set(samples)` — wrong layout; bins are interleaved, so samples must
+go to **even indices**. Symptom: energy at 2× the expected bin (20 instead of
+10) with leakage. The impulse test could not catch it (an impulse is flat
+under any bin permutation); the coherent-tone test did. Gotcha documented in
+AGENTS.md.
+
+
+## Previous session (code review + resampler / rate policy)
 
 1. **Code review + AGENTS.md creation** — full review of all sources; findings
    below marked *fixed* or *open*. Created AGENTS.md as the project contract.
@@ -48,10 +94,24 @@ doubt. `dist/` in the tree is current (contains the resampler).
 
 ## Known open items (minor, all cosmetic or future-proofing)
 
+- **No window functions**: FFT is rectangular only. User wants Blackman-Harris
+  "maybe later" (Hann/Blackman also plausible). Window would apply inside the
+  `fft` block before the transform; magnitude normalization per window is the
+  design question (coherent gain vs noise bandwidth).
+- **fftshift + complex time domain deferred** (user-agreed): display is
+  0…Fs/2, lossless for real signals. OFDM-style complex (I/Q) signals need a
+  complex time-domain `Signal` variant plus fftshift display. `Spectrum` bins
+  are already complex, so frequency-domain subcarrier mapping could be built
+  today without the time-domain work.
+- **FFT is single-frame**: takes the first `size` samples of its input; no
+  framing/overlap/STFT. Frame-based analysis is the natural next step.
+- **FrequencyPlot has no pan/zoom** (always autoscaled, 120 dB window cap);
+  add manual zoom if narrow-band inspection becomes annoying.
 - **Parameterless blocks look clipped**: `resampler` (no params) renders a
   ~30 px node while `PORT_TOP = 46` puts its handles below the node edge.
   Fix by giving `BlockNode.tsx` a min-height or placeholder body for
-  `def.params.length === 0 && def.type !== 'timeGraph'`.
+  `def.params.length === 0 && def.type !== 'timeGraph'` (note: now also
+  exclude `freqGraph` — it renders a plot like `timeGraph`).
 - **TimePlot min/max sampling stride**: `TimePlot.tsx` computes y-min/max
   with a stride of ~2000 samples, so extremes can be missed by up to one
   stride. Drawing is strided by design (perf); the *stats* loop could be
@@ -81,7 +141,7 @@ doubt. `dist/` in the tree is current (contains the resampler).
 ```bash
 npm run lint                 # oxlint, must be clean (no comments in code)
 npm run build                # tsc -b && vite build
-npx -y tsx scripts/smoke.ts  # 23 checks must pass
+npx -y tsx scripts/smoke.ts  # 40 checks must pass
 ```
 
 After adding/changing a block or engine behavior: update `AGENTS.md` in the

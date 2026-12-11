@@ -10,7 +10,7 @@ import {
 } from '@xyflow/react';
 import { evaluate } from '../engine/evaluate';
 import { defaultParams } from '../engine/registry';
-import type { EngineEdge, EngineNode, ParamValue, Signal } from '../engine/types';
+import type { EdgeSignal, EngineEdge, EngineNode, ParamValue } from '../engine/types';
 import '../engine/blocks';
 
 export interface BlockNodeData extends Record<string, unknown> {
@@ -30,8 +30,8 @@ interface RFStore {
   nodes: BlockFlowNode[];
   edges: Edge[];
   settings: Settings;
-  results: Record<string, Record<string, Signal | undefined>>;
-  inputs: Record<string, Record<string, Signal | undefined>>;
+  results: Record<string, Record<string, EdgeSignal | undefined>>;
+  inputs: Record<string, Record<string, EdgeSignal | undefined>>;
   errors: Record<string, string>;
   onNodesChange: (changes: NodeChangeset<BlockFlowNode>) => void;
   onEdgesChange: (changes: EdgeChangeset<Edge>) => void;

@@ -5,7 +5,7 @@ const timeGraph: BlockDef = {
   type: 'timeGraph',
   label: 'Time Graph',
   category: 'sink',
-  inputs: [{ key: 'signal', label: 'signal' }],
+  inputs: [{ key: 'signal', label: 'signal', domain: 'time' }],
   outputs: [],
   params: [],
   process: () => ({}),

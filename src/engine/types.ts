@@ -4,6 +4,20 @@ export interface Signal {
   duration: number;
 }
 
+export interface Spectrum {
+  bins: Float32Array;
+  fftSize: number;
+  sampleRate: number;
+}
+
+export type SignalDomain = 'time' | 'freq';
+
+export type EdgeSignal = Signal | Spectrum;
+
+export function isSpectrum(sig: EdgeSignal | undefined): sig is Spectrum {
+  return sig !== undefined && 'bins' in sig;
+}
+
 export type ParamValue = number | string;
 
 export interface ParamDef {
@@ -22,6 +36,7 @@ export interface ParamDef {
 export interface PortDef {
   key: string;
   label: string;
+  domain: SignalDomain;
 }
 
 export interface EngineContext {
@@ -39,10 +54,10 @@ export interface BlockDef {
   outputs: PortDef[];
   params: ParamDef[];
   process: (
-    inputs: Record<string, Signal | undefined>,
+    inputs: Record<string, EdgeSignal | undefined>,
     params: Record<string, ParamValue>,
     ctx: EngineContext,
-  ) => Record<string, Signal | undefined>;
+  ) => Record<string, EdgeSignal | undefined>;
 }
 
 export interface EngineNode {
@@ -60,7 +75,7 @@ export interface EngineEdge {
 }
 
 export interface EvalResult {
-  results: Record<string, Record<string, Signal | undefined>>;
-  inputs: Record<string, Record<string, Signal | undefined>>;
+  results: Record<string, Record<string, EdgeSignal | undefined>>;
+  inputs: Record<string, Record<string, EdgeSignal | undefined>>;
   errors: Record<string, string>;
 }

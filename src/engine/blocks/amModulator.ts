@@ -1,5 +1,6 @@
 import { registerBlock } from '../registry';
-import type { BlockDef, EngineContext, ParamValue, Signal } from '../types';
+import type { BlockDef, EdgeSignal, EngineContext, ParamValue } from '../types';
+import { isSpectrum } from '../types';
 import { num } from '../params';
 
 const amModulator: BlockDef = {
@@ -7,21 +8,21 @@ const amModulator: BlockDef = {
   label: 'AM Modulator',
   category: 'modulation',
   inputs: [
-    { key: 'carrier', label: 'carrier' },
-    { key: 'message', label: 'message' },
+    { key: 'carrier', label: 'carrier', domain: 'time' },
+    { key: 'message', label: 'message', domain: 'time' },
   ],
-  outputs: [{ key: 'signal', label: 'signal' }],
+  outputs: [{ key: 'signal', label: 'signal', domain: 'time' }],
   params: [
     { key: 'modulationIndex', label: 'Mod index', kind: 'knob', default: 0.8, min: 0, max: 1.5, step: 0.01 },
   ],
   process(
-    inputs: Record<string, Signal | undefined>,
+    inputs: Record<string, EdgeSignal | undefined>,
     params: Record<string, ParamValue>,
     _ctx: EngineContext,
-  ): Record<string, Signal> {
+  ): Record<string, EdgeSignal> {
     const carrier = inputs.carrier;
     const message = inputs.message;
-    if (!carrier || !message) return {};
+    if (!carrier || !message || isSpectrum(carrier) || isSpectrum(message)) return {};
     const mu = num(params, 'modulationIndex', 0.8);
 
     const n = Math.min(carrier.samples.length, message.samples.length);

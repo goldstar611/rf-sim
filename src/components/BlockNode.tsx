@@ -1,7 +1,9 @@
 import { Fragment } from 'react';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
 import { getBlock } from '../engine/registry';
+import { isSpectrum, type EdgeSignal, type Signal, type Spectrum } from '../engine/types';
 import { useRFStore, type BlockFlowNode } from '../state/store';
+import { FrequencyPlot } from './FrequencyPlot';
 import { ParamControls } from './ParamControls';
 import { TimePlot } from './TimePlot';
 
@@ -11,6 +13,14 @@ const NODE_WIDTH = 232;
 const GRAPH_WIDTH = 600;
 const GRAPH_PLOT_W = 576;
 const GRAPH_PLOT_H = 280;
+
+function asTime(sig: EdgeSignal | undefined): Signal | undefined {
+  return !isSpectrum(sig) ? sig : undefined;
+}
+
+function asSpectrum(sig: EdgeSignal | undefined): Spectrum | undefined {
+  return isSpectrum(sig) ? sig : undefined;
+}
 
 export function BlockNode({ id, data, selected }: NodeProps<BlockFlowNode>) {
   const setParam = useRFStore((s) => s.setParam);
@@ -27,7 +37,9 @@ export function BlockNode({ id, data, selected }: NodeProps<BlockFlowNode>) {
     return <div className="block-node block-unknown">Unknown block: {String(data.blockType)}</div>;
   }
 
-  const isGraph = def.type === 'timeGraph';
+  const isTimeGraph = def.type === 'timeGraph';
+  const isFreqGraph = def.type === 'freqGraph';
+  const isGraph = isTimeGraph || isFreqGraph;
   const width = isGraph ? GRAPH_WIDTH : NODE_WIDTH;
   const inLabelled = def.inputs.length > 1;
   const outLabelled = def.outputs.length > 1;
@@ -82,8 +94,14 @@ export function BlockNode({ id, data, selected }: NodeProps<BlockFlowNode>) {
       </div>
 
       <div className="block-body">
-        {isGraph ? (
-          <TimePlot signal={input?.signal} width={GRAPH_PLOT_W} height={GRAPH_PLOT_H} />
+        {isTimeGraph ? (
+          <TimePlot signal={asTime(input?.signal)} width={GRAPH_PLOT_W} height={GRAPH_PLOT_H} />
+        ) : isFreqGraph ? (
+          <FrequencyPlot
+            spectrum={asSpectrum(input?.spectrum)}
+            width={GRAPH_PLOT_W}
+            height={GRAPH_PLOT_H}
+          />
         ) : (
           <ParamControls
             def={def}

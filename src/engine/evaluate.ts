@@ -1,13 +1,14 @@
 import { getBlock } from './registry';
-import type { EngineContext, EngineEdge, EngineNode, EvalResult, Signal } from './types';
+import type { EdgeSignal, EngineContext, EngineEdge, EngineNode, EvalResult } from './types';
+import { isSpectrum } from './types';
 
 export function evaluate(
   nodes: EngineNode[],
   edges: EngineEdge[],
   ctx: EngineContext,
 ): EvalResult {
-  const results: Record<string, Record<string, Signal | undefined>> = {};
-  const inputsById: Record<string, Record<string, Signal | undefined>> = {};
+  const results: Record<string, Record<string, EdgeSignal | undefined>> = {};
+  const inputsById: Record<string, Record<string, EdgeSignal | undefined>> = {};
   const errors: Record<string, string> = {};
 
   const byId = new Map<string, EngineNode>();
@@ -56,7 +57,7 @@ export function evaluate(
       continue;
     }
 
-    const inputs: Record<string, Signal | undefined> = {};
+    const inputs: Record<string, EdgeSignal | undefined> = {};
     for (const e of edges) {
       if (e.target !== id || !e.targetHandle) continue;
       const upstream = results[e.source];
@@ -65,7 +66,23 @@ export function evaluate(
     }
     inputsById[id] = inputs;
 
-    const connected = Object.values(inputs).filter((s): s is Signal => s !== undefined);
+    let domainError: string | undefined;
+    for (const p of def.inputs) {
+      const sig = inputs[p.key];
+      if (!sig) continue;
+      const domain = isSpectrum(sig) ? 'freq' : 'time';
+      if (domain !== p.domain) {
+        domainError = `domain mismatch (${domain} signal into '${p.key}' ${p.domain} port)`;
+        break;
+      }
+    }
+    if (domainError) {
+      errors[id] = domainError;
+      results[id] = {};
+      continue;
+    }
+
+    const connected = Object.values(inputs).filter((s): s is EdgeSignal => s !== undefined);
     if (connected.length > 1) {
       const rates = new Set(connected.map((s) => s.sampleRate));
       if (rates.size > 1) {
