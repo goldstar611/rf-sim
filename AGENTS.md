@@ -164,6 +164,16 @@ duration = 20 ms (N = 2000 samples).
   node layout when adding ports.
 - Interactive canvas/knob elements must carry the `nodrag nowheel` classes so
   React Flow doesn't hijack their pointer/wheel events.
+- **Wire tool (`w`):** pressing `w` toggles a LabVIEW-style two-click wiring
+  mode (state in the store: `wireMode` / `wireSource`; `Escape` or `w` exits).
+  First click on a node picks its first output port as the pending source
+  (sinks have no outputs and are ignored); second click on another node wires
+  into its first input whose domain matches the pending source and is not
+  already wired. Wire mode **exits after any completed attempt**, successful
+  or not. It reuses the same replace-existing-edge semantics as `onConnect`
+  (one edge per input handle) and skips clicks on form controls inside nodes.
+  In wire mode the canvas gets a `wire-mode` class (crosshair cursor) and the
+  pending source node gets a `wire-source` glow; the toolbar shows a badge.
 - Node/edge IDs come from one shared counter (`nextId`); edge IDs are prefixed
   `e-`, node IDs `<type>-<n>`.
 - Deleting nodes works with **Delete or Backspace** (`deleteKeyCode={['Delete', 'Backspace']}`

@@ -28,6 +28,7 @@ export function BlockNode({ id, data, selected }: NodeProps<BlockFlowNode>) {
   const input = useRFStore((s) => s.inputs[id]);
   const error = useRFStore((s) => s.errors[id]);
   const edges = useRFStore((s) => s.edges);
+  const isWireSource = useRFStore((s) => s.wireSource?.nodeId === id);
 
   const isWired = (handle: string): boolean =>
     edges.some((e) => e.target === id && e.targetHandle === handle);
@@ -46,7 +47,7 @@ export function BlockNode({ id, data, selected }: NodeProps<BlockFlowNode>) {
 
   return (
     <div
-      className={`block-node cat-${def.category}${selected ? ' selected' : ''}`}
+      className={`block-node cat-${def.category}${selected ? ' selected' : ''}${isWireSource ? ' wire-source' : ''}`}
       style={{ width }}
     >
       {def.inputs.map((p, i) => {

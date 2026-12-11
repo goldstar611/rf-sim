@@ -46,6 +46,23 @@ body {
   background: var(--bg);
 }
 
+.react-flow.wire-mode,
+.react-flow.wire-mode .react-flow__pane,
+.react-flow.wire-mode .react-flow__node,
+.react-flow.wire-mode .react-flow__edge,
+.react-flow.wire-mode .react-flow__handle {
+  cursor: crosshair;
+}
+
+.react-flow.wire-mode .block-node {
+  border-color: color-mix(in srgb, var(--blue) 40%, var(--node-border));
+}
+
+.block-node.wire-source {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 2px rgba(76, 141, 255, 0.45), 0 6px 18px rgba(0, 0, 0, 0.4);
+}
+
 /* ---------- toolbar ---------- */
 
 .toolbar {
@@ -84,6 +101,16 @@ body {
   color: var(--muted);
   font-size: 11px;
   opacity: 0.75;
+  white-space: nowrap;
+}
+
+.wire-badge {
+  background: color-mix(in srgb, var(--blue) 18%, var(--node-bg));
+  border: 1px solid var(--blue);
+  border-radius: 6px;
+  color: var(--blue);
+  font-size: 11px;
+  padding: 4px 10px;
   white-space: nowrap;
 }
 

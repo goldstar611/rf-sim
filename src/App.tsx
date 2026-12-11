@@ -8,6 +8,7 @@ import {
   type NodeTypes,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
+import { useEffect } from 'react';
 import { BlockNode } from './components/BlockNode';
 import { Toolbar } from './components/Toolbar';
 import { getBlock } from './engine/registry';
@@ -15,12 +16,37 @@ import { useRFStore } from './state/store';
 
 const nodeTypes: NodeTypes = { block: BlockNode };
 
+function isEditableTarget(t: EventTarget | null): boolean {
+  const el = t as HTMLElement | null;
+  return (
+    !!el &&
+    (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)
+  );
+}
+
 function Flow() {
   const nodes = useRFStore((s) => s.nodes);
   const edges = useRFStore((s) => s.edges);
+  const wireMode = useRFStore((s) => s.wireMode);
   const onNodesChange = useRFStore((s) => s.onNodesChange);
   const onEdgesChange = useRFStore((s) => s.onEdgesChange);
   const onConnect = useRFStore((s) => s.onConnect);
+  const toggleWireMode = useRFStore((s) => s.toggleWireMode);
+  const wireSelectNode = useRFStore((s) => s.wireSelectNode);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (isEditableTarget(e.target)) return;
+      if (e.key === 'w' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        toggleWireMode();
+      } else if (e.key === 'Escape' && useRFStore.getState().wireMode) {
+        toggleWireMode();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [toggleWireMode]);
 
   const isValidConnection = (connection: Connection | Edge): boolean => {
     const targetHandle = connection.targetHandle ?? null;
@@ -46,9 +72,13 @@ function Flow() {
     <ReactFlow
       nodes={nodes}
       edges={edges}
+      className={wireMode ? 'wire-mode' : undefined}
       onNodesChange={onNodesChange}
       onEdgesChange={onEdgesChange}
       onConnect={onConnect}
+      onNodeClick={(e, node) => {
+        if (wireMode && !isEditableTarget(e.target)) wireSelectNode(node.id);
+      }}
       isValidConnection={isValidConnection}
       nodeTypes={nodeTypes}
       deleteKeyCode={['Delete', 'Backspace']}

@@ -19,6 +19,8 @@ function catLabel(cat: string): string {
 
 export function Toolbar() {
   const addNode = useRFStore((s) => s.addNode);
+  const wireMode = useRFStore((s) => s.wireMode);
+  const wireSource = useRFStore((s) => s.wireSource);
   const settings = useRFStore((s) => s.settings);
   const setSettings = useRFStore((s) => s.setSettings);
   const { screenToFlowPosition } = useReactFlow();
@@ -56,6 +58,12 @@ export function Toolbar() {
   return (
     <div className="toolbar" ref={barRef}>
       <span className="toolbar-title">RF SIM</span>
+
+      {wireMode && (
+        <span className="wire-badge">
+          {wireSource ? 'click sink node to connect' : 'wire mode: click source node'}
+        </span>
+      )}
 
       {categories.map((cat) => (
         <div key={cat} className={`tdrop cat-${cat} ${open === cat ? 'open' : ''}`}>
@@ -116,7 +124,7 @@ export function Toolbar() {
       </div>
 
       <span className="toolbar-hint">
-        drag knob · shift = fine · dbl-click = reset · del / backspace = remove selection
+        w = wire tool · drag knob · shift = fine · dbl-click = reset · del / backspace = remove selection
       </span>
     </div>
   );

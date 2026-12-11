@@ -9,8 +9,8 @@ import {
   type NodeChangeset,
 } from '@xyflow/react';
 import { evaluate } from '../engine/evaluate';
-import { defaultParams } from '../engine/registry';
-import type { EdgeSignal, EngineEdge, EngineNode, ParamValue } from '../engine/types';
+import { defaultParams, getBlock } from '../engine/registry';
+import type { EdgeSignal, EngineEdge, EngineNode, ParamValue, SignalDomain } from '../engine/types';
 import '../engine/blocks';
 
 export interface BlockNodeData extends Record<string, unknown> {
@@ -26,16 +26,26 @@ export interface Settings {
   duration: number;
 }
 
+export interface WireSource {
+  nodeId: string;
+  handle: string;
+  domain: SignalDomain;
+}
+
 interface RFStore {
   nodes: BlockFlowNode[];
   edges: Edge[];
   settings: Settings;
+  wireMode: boolean;
+  wireSource: WireSource | null;
   results: Record<string, Record<string, EdgeSignal | undefined>>;
   inputs: Record<string, Record<string, EdgeSignal | undefined>>;
   errors: Record<string, string>;
   onNodesChange: (changes: NodeChangeset<BlockFlowNode>) => void;
   onEdgesChange: (changes: EdgeChangeset<Edge>) => void;
   onConnect: (connection: Connection) => void;
+  toggleWireMode: () => void;
+  wireSelectNode: (nodeId: string) => void;
   addNode: (type: string, position: { x: number; y: number }) => void;
   setParam: (nodeId: string, key: string, value: ParamValue) => void;
   setName: (nodeId: string, name: string) => void;
@@ -114,6 +124,23 @@ const initialEdges: Edge[] = [
   makeEdge({ source: 'amModulator-1', sourceHandle: 'signal', target: 'timeGraph-1', targetHandle: 'signal' }),
 ];
 
+function commitEdges(edges: Edge[]): Partial<RFStore> {
+  const { results, inputs, errors } = evaluate(
+    toEngineNodes(useRFStore.getState().nodes),
+    toEngineEdges(edges),
+    useRFStore.getState().settings,
+  );
+  return { edges, results, inputs, errors };
+}
+
+function commitConnection(connection: Connection): Partial<RFStore> {
+  const current = useRFStore.getState().edges;
+  const edges = current.filter(
+    (e) => !(e.target === connection.target && e.targetHandle === connection.targetHandle),
+  );
+  return commitEdges(addEdge(makeEdge(connection), edges));
+}
+
 const initialSettings: Settings = { sampleRate: 100000, duration: 0.02 };
 
 const initialEval = evaluate(toEngineNodes(initialNodes), toEngineEdges(initialEdges), initialSettings);
@@ -122,6 +149,8 @@ export const useRFStore = create<RFStore>((set, get) => ({
   nodes: initialNodes,
   edges: initialEdges,
   settings: initialSettings,
+  wireMode: false,
+  wireSource: null,
   results: initialEval.results,
   inputs: initialEval.inputs,
   errors: initialEval.errors,
@@ -149,13 +178,39 @@ export const useRFStore = create<RFStore>((set, get) => ({
   },
 
   onConnect: (connection) => {
-    // One signal per input handle: replace any existing edge into the same target handle.
-    const edges = get().edges.filter(
-      (e) => !(e.target === connection.target && e.targetHandle === connection.targetHandle),
+    set(commitConnection(connection));
+  },
+
+  toggleWireMode: () => {
+    set({ wireMode: !get().wireMode, wireSource: null });
+  },
+
+  wireSelectNode: (nodeId) => {
+    const { wireSource, nodes, edges, wireMode } = get();
+    if (!wireMode) return;
+    const node = nodes.find((n) => n.id === nodeId);
+    const def = node ? getBlock(node.data.blockType) : undefined;
+    if (!def) return;
+    if (!wireSource) {
+      const out = def.outputs[0];
+      if (!out) return;
+      set({ wireSource: { nodeId, handle: out.key, domain: out.domain } });
+      return;
+    }
+    if (wireSource.nodeId === nodeId) return;
+    const inPort = def.inputs.find(
+      (p) => p.domain === wireSource.domain && !edges.some((e) => e.target === nodeId && e.targetHandle === p.key),
     );
-    const next = addEdge(makeEdge(connection), edges);
-    const { results, inputs, errors } = evaluate(toEngineNodes(get().nodes), toEngineEdges(next), get().settings);
-    set({ edges: next, results, inputs, errors });
+    set({ wireMode: false, wireSource: null });
+    if (!inPort) return;
+    set(
+      commitConnection({
+        source: wireSource.nodeId,
+        sourceHandle: wireSource.handle,
+        target: nodeId,
+        targetHandle: inPort.key,
+      }),
+    );
   },
 
   addNode: (type, position) => {
