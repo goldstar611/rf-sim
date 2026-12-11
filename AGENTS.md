@@ -66,7 +66,7 @@ src/components/
   ParamControls.tsx knob/number/select widgets from ParamDef
   TimePlot.tsx     canvas waveform with pan/zoom/autoscale
   FrequencyPlot.tsx canvas spectrum (dB magnitude, 0…Fs/2, autoscaled, no pan/zoom)
-  Toolbar.tsx      add-block buttons + global Fs/duration settings
+  Toolbar.tsx      per-category add-block dropdowns + global Fs/duration settings
 scripts/smoke.ts   engine assertions (run with tsx)
 ```
 
@@ -143,12 +143,16 @@ duration = 20 ms (N = 2000 samples).
 1. Create `src/engine/blocks/<type>.ts` implementing `BlockDef` and call
    `registerBlock(def)` at module top level (duplicate type names throw).
 2. Import the file in `src/engine/blocks/index.ts` (side-effect import).
-3. Toolbar auto-populates from the registry grouped by `category`
-   (`source` | `modulation` | `utility` | `sink`); if you add a category,
-   extend `CATEGORY_ORDER` in `Toolbar.tsx` and the `--cat-<name>` /
-   `.cat-<name>` / `.tbtn.cat-<name>` rules in `index.css`. Node width is
-   232 px unless you extend the special-casing in `BlockNode.tsx`
-   (`timeGraph` and `freqGraph` are special-cased to render plots).
+3. Toolbar renders one dropdown per `category`, derived from the registry:
+   known categories (`source` | `modulation` | `utility` | `sink`) keep
+   `CATEGORY_ORDER` in `Toolbar.tsx`, any new category is appended
+   alphabetically without toolbar changes. A new block therefore appears in
+   its category menu automatically. For a proper accent color, add the
+   `--cat-<name>` / `.cat-<name>` / `.tbtn.cat-<name>` rules in `index.css`
+   (unknown categories fall back to blue) and extend the `BlockCategory`
+   union in `types.ts`. Node width is 232 px unless you extend the
+   special-casing in `BlockNode.tsx` (`timeGraph` and `freqGraph` are
+   special-cased to render plots).
 4. Add engine assertions to `scripts/smoke.ts` and verify with
    `npx -y tsx scripts/smoke.ts`.
 

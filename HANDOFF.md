@@ -12,7 +12,7 @@ Stable and verified: `npm run lint` clean, `npm run build` succeeds,
 `npx -y tsx scripts/smoke.ts` passes all 40 checks. Git repo initialized on
 branch `master` with root commit `ac6670f` (initial import of all sources;
 `dist/` and `node_modules/` are gitignored). `dist/` in the tree is current
-(contains the frequency-domain blocks).
+(contains the frequency-domain blocks and the toolbar dropdowns).
 
 ## What the last session did (in order) — frequency-domain support
 
@@ -58,6 +58,21 @@ go to **even indices**. Symptom: energy at 2× the expected bin (20 instead of
 under any bin permutation); the coherent-tone test did. Gotcha documented in
 AGENTS.md.
 
+### Later in the same session: toolbar dropdown menus
+
+User goal: the top bar must not grow one button per block as the catalog
+expands. Replaced the flat per-block buttons with **one dropdown per
+category** (labels only, user's choice): `+ Source ▾`, `+ Modulation ▾`, …
+Categories are now **derived from the registry** — known order
+(`source → modulation → utility → sink`) first via `CATEGORY_ORDER`, any new
+category appended alphabetically — so a new block shows up in its category
+menu with zero toolbar changes. Menus: one open at a time, close on outside
+mousedown / Escape / item pick; new nodes still spawn at canvas center +
+jitter. CSS: `.tdrop` (positioning + open-state accent), `.tmenu` /
+`.tmenu-item` (panel, `--cat` hover accent inherited from `.tdrop.cat-*`);
+`.toolbar` gained `position: relative; z-index: 30` so menus paint above the
+canvas. Discussed and deferred: single "Add block" menu, filter box,
+Ctrl+K palette, side drawer.
 
 ## Previous session (code review + resampler / rate policy)
 
@@ -107,6 +122,7 @@ AGENTS.md.
   framing/overlap/STFT. Frame-based analysis is the natural next step.
 - **FrequencyPlot has no pan/zoom** (always autoscaled, 120 dB window cap);
   add manual zoom if narrow-band inspection becomes annoying.
+- **UI cleanup deferred by user** (good work, later session):
 - **Parameterless blocks look clipped**: `resampler` (no params) renders a
   ~30 px node while `PORT_TOP = 46` puts its handles below the node edge.
   Fix by giving `BlockNode.tsx` a min-height or placeholder body for

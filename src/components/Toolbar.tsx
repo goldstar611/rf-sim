@@ -1,17 +1,48 @@
+import { useEffect, useRef, useState } from 'react';
 import { useReactFlow } from '@xyflow/react';
 import { listBlocks } from '../engine/registry';
-import type { BlockCategory } from '../engine/types';
+import type { BlockCategory, BlockDef } from '../engine/types';
 import { useRFStore } from '../state/store';
 
 const CATEGORY_ORDER: BlockCategory[] = ['source', 'modulation', 'utility', 'sink'];
+
+function orderedCategories(blocks: BlockDef[]): BlockCategory[] {
+  const present = new Set(blocks.map((b) => b.category));
+  const known = CATEGORY_ORDER.filter((c) => present.has(c));
+  const extra = [...present].filter((c) => !CATEGORY_ORDER.includes(c)).sort();
+  return [...known, ...extra];
+}
+
+function catLabel(cat: string): string {
+  return cat.charAt(0).toUpperCase() + cat.slice(1);
+}
 
 export function Toolbar() {
   const addNode = useRFStore((s) => s.addNode);
   const settings = useRFStore((s) => s.settings);
   const setSettings = useRFStore((s) => s.setSettings);
   const { screenToFlowPosition } = useReactFlow();
+  const [open, setOpen] = useState<BlockCategory | null>(null);
+  const barRef = useRef<HTMLDivElement>(null);
 
   const blocks = listBlocks();
+  const categories = orderedCategories(blocks);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (!barRef.current?.contains(e.target as Node)) setOpen(null);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(null);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
 
   const add = (type: string) => {
     const pos = screenToFlowPosition({
@@ -19,21 +50,34 @@ export function Toolbar() {
       y: window.innerHeight / 2 - 60 + Math.random() * 60,
     });
     addNode(type, pos);
+    setOpen(null);
   };
 
   return (
-    <div className="toolbar">
+    <div className="toolbar" ref={barRef}>
       <span className="toolbar-title">RF SIM</span>
 
-      {CATEGORY_ORDER.map((cat) => (
-        <div key={cat} className="toolbar-group">
-          {blocks
-            .filter((b) => b.category === cat)
-            .map((b) => (
-              <button key={b.type} className={`tbtn cat-${cat}`} onClick={() => add(b.type)}>
-                + {b.label}
-              </button>
-            ))}
+      {categories.map((cat) => (
+        <div key={cat} className={`tdrop cat-${cat} ${open === cat ? 'open' : ''}`}>
+          <button
+            className={`tbtn cat-${cat}`}
+            aria-haspopup="menu"
+            aria-expanded={open === cat}
+            onClick={() => setOpen(open === cat ? null : cat)}
+          >
+            + {catLabel(cat)} <span className="tdrop-caret">▾</span>
+          </button>
+          {open === cat && (
+            <div className="tmenu" role="menu">
+              {blocks
+                .filter((b) => b.category === cat)
+                .map((b) => (
+                  <button key={b.type} className="tmenu-item" role="menuitem" onClick={() => add(b.type)}>
+                    {b.label}
+                  </button>
+                ))}
+            </div>
+          )}
         </div>
       ))}
 
