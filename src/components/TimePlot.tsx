@@ -1,0 +1,222 @@
+import { useEffect, useRef, useState } from 'react';
+import type { Signal } from '../engine/types';
+
+interface TimePlotProps {
+  signal?: Signal;
+  width: number;
+  height: number;
+}
+
+const MARGIN = { left: 46, right: 12, top: 12, bottom: 26 };
+
+function fmtTick(v: number): string {
+  const a = Math.abs(v);
+  if (a >= 100) return v.toFixed(0);
+  if (a >= 1) return v.toFixed(1);
+  if (a >= 0.001) return v.toFixed(3);
+  return v.toExponential(1);
+}
+
+export function TimePlot({ signal, width, height }: TimePlotProps) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [auto, setAuto] = useState(true);
+  const [view, setView] = useState<{ x0: number; x1: number } | null>(null);
+  const [panning, setPanning] = useState(false);
+  const drag = useRef<{ startX: number; x0: number; x1: number } | null>(null);
+
+  const pw = width - MARGIN.left - MARGIN.right;
+  const ph = height - MARGIN.top - MARGIN.bottom;
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+
+    ctx.fillStyle = '#10151f';
+    ctx.fillRect(MARGIN.left, MARGIN.top, pw, ph);
+
+    if (!signal || signal.samples.length === 0) {
+      ctx.fillStyle = '#8494ad';
+      ctx.font = '12px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('no signal — connect an input', width / 2, height / 2);
+      return;
+    }
+
+    const sr = signal.sampleRate;
+    const dur = signal.duration;
+    const x0 = auto || !view ? 0 : view.x0;
+    const x1 = auto || !view ? dur : view.x1;
+
+    const n = signal.samples.length;
+    const i0 = Math.max(0, Math.floor(x0 * sr));
+    const i1 = Math.min(n - 1, Math.ceil(x1 * sr));
+
+    let yMin = Infinity;
+    let yMax = -Infinity;
+    const statStride = Math.max(1, Math.floor((i1 - i0) / 2000));
+    for (let i = i0; i <= i1; i += statStride) {
+      const v = signal.samples[i];
+      if (v < yMin) yMin = v;
+      if (v > yMax) yMax = v;
+    }
+    if (!Number.isFinite(yMin) || !Number.isFinite(yMax)) {
+      yMin = -1;
+      yMax = 1;
+    }
+    if (yMax - yMin < 1e-9) {
+      yMin -= 1;
+      yMax += 1;
+    }
+    const pad = (yMax - yMin) * 0.12;
+    yMin -= pad;
+    yMax += pad;
+
+    const tx = (i: number) => MARGIN.left + ((i / sr - x0) / (x1 - x0)) * pw;
+    const ty = (v: number) => MARGIN.top + ((yMax - v) / (yMax - yMin)) * ph;
+
+    ctx.lineWidth = 1;
+    ctx.font = '10px system-ui, sans-serif';
+
+    ctx.strokeStyle = '#1e2637';
+    ctx.fillStyle = '#8494ad';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    for (let k = 0; k <= 4; k++) {
+      const v = yMin + ((yMax - yMin) * k) / 4;
+      const y = ty(v);
+      ctx.beginPath();
+      ctx.moveTo(MARGIN.left, y);
+      ctx.lineTo(MARGIN.left + pw, y);
+      ctx.stroke();
+      ctx.fillText(fmtTick(v), MARGIN.left - 6, y);
+    }
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    for (let k = 0; k <= 5; k++) {
+      const t = x0 + ((x1 - x0) * k) / 5;
+      const x = tx(t * sr);
+      ctx.beginPath();
+      ctx.moveTo(x, MARGIN.top);
+      ctx.lineTo(x, MARGIN.top + ph);
+      ctx.stroke();
+      const ms = t * 1000;
+      ctx.fillText(ms < 10 ? ms.toFixed(1) : ms.toFixed(0), x, MARGIN.top + ph + 6);
+    }
+
+    ctx.textAlign = 'center';
+    ctx.fillText('time (ms)', MARGIN.left + pw / 2, height - 13);
+    ctx.textAlign = 'left';
+    ctx.fillText('amplitude (V)', MARGIN.left + 4, MARGIN.top + 3);
+
+    if (yMin < 0 && yMax > 0) {
+      ctx.strokeStyle = '#3a4560';
+      ctx.setLineDash([4, 4]);
+      const y = ty(0);
+      ctx.beginPath();
+      ctx.moveTo(MARGIN.left, y);
+      ctx.lineTo(MARGIN.left + pw, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(MARGIN.left, MARGIN.top, pw, ph);
+    ctx.clip();
+    ctx.strokeStyle = '#38d6ee';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    const drawStride = Math.max(1, Math.floor((i1 - i0) / (pw * 2)));
+    let started = false;
+    for (let i = i0; i <= i1; i += drawStride) {
+      const x = tx(i);
+      const y = ty(signal.samples[i]);
+      if (!started) {
+        ctx.moveTo(x, y);
+        started = true;
+      } else {
+        ctx.lineTo(x, y);
+      }
+    }
+    if (started && i1 > i0 + drawStride) {
+      ctx.lineTo(tx(i1), ty(signal.samples[i1]));
+    }
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.strokeStyle = '#2a3448';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(MARGIN.left + 0.5, MARGIN.top + 0.5, pw - 1, ph - 1);
+  }, [signal, auto, view, width, height, pw, ph]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      if (auto || !signal) return;
+      const rect = canvas.getBoundingClientRect();
+      const fx = Math.min(1, Math.max(0, (e.clientX - rect.left - MARGIN.left) / pw));
+      const factor = e.deltaY > 0 ? 1.25 : 1 / 1.25;
+      setView((v) => {
+        const cur = v ?? { x0: 0, x1: signal.duration };
+        const span = cur.x1 - cur.x0;
+        const dur = signal.duration;
+        const newSpan = Math.min(dur, Math.max(dur / 500, span * factor));
+        const anchor = cur.x0 + fx * span;
+        const nx0 = Math.min(Math.max(0, anchor - fx * newSpan), dur - newSpan);
+        return { x0: nx0, x1: nx0 + newSpan };
+      });
+    };
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    return () => canvas.removeEventListener('wheel', onWheel);
+  }, [auto, signal, pw]);
+
+  return (
+    <div className="plot-wrap">
+      <canvas
+        ref={canvasRef}
+        className="plot-canvas nodrag nowheel"
+        style={{ width, height, cursor: auto ? 'default' : panning ? 'grabbing' : 'grab' }}
+        onPointerDown={(e) => {
+          if (auto || !signal) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          const cur = view ?? { x0: 0, x1: signal.duration };
+          drag.current = { startX: e.clientX, x0: cur.x0, x1: cur.x1 };
+          setPanning(true);
+        }}
+        onPointerMove={(e) => {
+          const d = drag.current;
+          if (!d || !signal) return;
+          const span = d.x1 - d.x0;
+          const dur = signal.duration;
+          const dt = (-(e.clientX - d.startX) / pw) * span;
+          const nx0 = Math.min(Math.max(0, d.x0 + dt), dur - span);
+          setView({ x0: nx0, x1: nx0 + span });
+        }}
+        onPointerUp={() => {
+          drag.current = null;
+          setPanning(false);
+        }}
+      />
+      <button
+        className={`autoscale-btn nodrag ${auto ? 'on' : ''}`}
+        onClick={() => setAuto((a) => !a)}
+        title="Toggle automatic axis scaling"
+      >
+        autoscale
+      </button>
+      {!auto && <span className="plot-hint">drag: pan · wheel: zoom</span>}
+    </div>
+  );
+}

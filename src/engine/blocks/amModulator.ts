@@ -1,0 +1,43 @@
+import { registerBlock } from '../registry';
+import type { BlockDef, EngineContext, ParamValue, Signal } from '../types';
+import { num } from '../params';
+
+const amModulator: BlockDef = {
+  type: 'amModulator',
+  label: 'AM Modulator',
+  category: 'modulation',
+  inputs: [
+    { key: 'carrier', label: 'carrier' },
+    { key: 'message', label: 'message' },
+  ],
+  outputs: [{ key: 'signal', label: 'signal' }],
+  params: [
+    { key: 'modulationIndex', label: 'Mod index', kind: 'knob', default: 0.8, min: 0, max: 1.5, step: 0.01 },
+  ],
+  process(
+    inputs: Record<string, Signal | undefined>,
+    params: Record<string, ParamValue>,
+    _ctx: EngineContext,
+  ): Record<string, Signal> {
+    const carrier = inputs.carrier;
+    const message = inputs.message;
+    if (!carrier || !message) return {};
+    const mu = num(params, 'modulationIndex', 0.8);
+
+    const n = Math.min(carrier.samples.length, message.samples.length);
+    let peak = 0;
+    for (let i = 0; i < n; i++) {
+      const a = Math.abs(message.samples[i]);
+      if (a > peak) peak = a;
+    }
+    const norm = peak > 0 ? peak : 1;
+
+    const samples = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      samples[i] = carrier.samples[i] * (1 + (mu * message.samples[i]) / norm);
+    }
+    return { signal: { samples, sampleRate: carrier.sampleRate, duration: n / carrier.sampleRate } };
+  },
+};
+
+registerBlock(amModulator);

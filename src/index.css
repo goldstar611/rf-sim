@@ -1,0 +1,420 @@
+:root {
+  --bg: #0d1117;
+  --panel: #141a26;
+  --node-bg: #1a2130;
+  --node-border: #2a3448;
+  --text: #dce3f0;
+  --muted: #8494ad;
+  --blue: #4c8dff;
+  --cat-source: #34d399;
+  --cat-modulation: #fbbf24;
+  --cat-sink: #22d3ee;
+  --cat-utility: #a78bfa;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: 13px;
+  overflow: hidden;
+}
+
+.app {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.flow-wrap {
+  flex: 1;
+  position: relative;
+}
+
+.react-flow {
+  background: var(--bg);
+}
+
+/* ---------- toolbar ---------- */
+
+.toolbar {
+  height: 46px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 14px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--node-border);
+}
+
+.toolbar-title {
+  font-weight: 800;
+  letter-spacing: 2px;
+  color: var(--cat-sink);
+  font-size: 14px;
+}
+
+.toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.toolbar-label {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.toolbar-hint {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 11px;
+  opacity: 0.75;
+  white-space: nowrap;
+}
+
+.tbtn {
+  background: #212b40;
+  border: 1px solid var(--node-border);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 4px 10px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.tbtn:hover {
+  border-color: var(--blue);
+}
+
+.tbtn.cat-source:hover {
+  border-color: var(--cat-source);
+}
+
+.tbtn.cat-modulation:hover {
+  border-color: var(--cat-modulation);
+}
+
+.tbtn.cat-sink:hover {
+  border-color: var(--cat-sink);
+}
+
+.tbtn.cat-utility:hover {
+  border-color: var(--cat-utility);
+}
+
+.tinput {
+  width: 92px;
+  background: #0f1420;
+  border: 1px solid var(--node-border);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 4px 6px;
+  font-size: 12px;
+}
+
+/* ---------- block nodes ---------- */
+
+.cat-source {
+  --cat: var(--cat-source);
+}
+
+.cat-modulation {
+  --cat: var(--cat-modulation);
+}
+
+.cat-sink {
+  --cat: var(--cat-sink);
+}
+
+.cat-utility {
+  --cat: var(--cat-utility);
+}
+
+.block-node {
+  background: var(--node-bg);
+  border: 1px solid var(--node-border);
+  border-radius: 10px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+  color: var(--text);
+}
+
+.block-node.selected {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 1px var(--blue), 0 6px 18px rgba(0, 0, 0, 0.4);
+}
+
+.block-unknown {
+  padding: 12px;
+  color: #f87171;
+}
+
+.block-header {
+  height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--node-border);
+  border-radius: 9px 9px 0 0;
+  background: color-mix(in srgb, var(--cat) 13%, var(--node-bg));
+}
+
+.block-name {
+  background: transparent;
+  border: none;
+  border-bottom: 1px dashed transparent;
+  color: var(--text);
+  font-weight: 600;
+  font-size: 12px;
+  width: 120px;
+  outline: none;
+  padding: 2px 0;
+}
+
+.block-name::placeholder {
+  color: var(--muted);
+  opacity: 0.6;
+}
+
+.block-name:hover,
+.block-name:focus {
+  border-bottom-color: var(--muted);
+}
+
+.block-cat {
+  margin-left: auto;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 1.5px;
+  color: var(--cat);
+  opacity: 0.9;
+}
+
+.block-body {
+  padding: 10px 12px 12px;
+}
+
+.block-error {
+  margin-top: 6px;
+  color: #f87171;
+  font-size: 11px;
+}
+
+.port-label {
+  position: absolute;
+  font-size: 9px;
+  color: var(--muted);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.port-label-in {
+  left: 10px;
+}
+
+.port-label-out {
+  right: 10px;
+}
+
+/* ---------- params ---------- */
+
+.param-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.param {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.param input,
+.param select {
+  background: #0f1420;
+  border: 1px solid var(--node-border);
+  color: var(--text);
+  border-radius: 5px;
+  padding: 3px 5px;
+  font-size: 11px;
+  width: 84px;
+}
+
+/* ---------- knob ---------- */
+
+.knob {
+  width: 64px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  cursor: ns-resize;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+.knob svg {
+  display: block;
+}
+
+.knob-label {
+  font-size: 9px;
+  color: var(--muted);
+  letter-spacing: 0.3px;
+}
+
+.knob-face {
+  fill: #121826;
+  stroke: var(--node-border);
+  stroke-width: 1;
+}
+
+.knob-track {
+  stroke: #2a3448;
+  stroke-width: 5;
+  fill: none;
+  stroke-linecap: round;
+}
+
+.knob-arc {
+  stroke: var(--cat, var(--blue));
+  stroke-width: 5;
+  fill: none;
+  stroke-linecap: round;
+}
+
+.knob-ptr {
+  stroke: var(--text);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.knob-value {
+  font-size: 11px;
+  font-weight: 700;
+  fill: var(--text);
+  font-family: system-ui, sans-serif;
+}
+
+.knob-unit {
+  font-size: 7.5px;
+  fill: var(--muted);
+  font-family: system-ui, sans-serif;
+}
+
+/* ---------- time plot ---------- */
+
+.plot-wrap {
+  position: relative;
+  line-height: 0;
+}
+
+.plot-canvas {
+  display: block;
+  touch-action: none;
+  border-radius: 6px;
+}
+
+.autoscale-btn {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  background: #212b40;
+  border: 1px solid var(--node-border);
+  color: var(--muted);
+  font-size: 10px;
+  border-radius: 5px;
+  padding: 2px 8px;
+  cursor: pointer;
+  line-height: 1.4;
+}
+
+.autoscale-btn.on {
+  color: var(--cat-sink);
+  border-color: var(--cat-sink);
+}
+
+.plot-hint {
+  position: absolute;
+  bottom: 5px;
+  right: 10px;
+  font-size: 9px;
+  color: var(--muted);
+  opacity: 0.7;
+  pointer-events: none;
+  line-height: 1;
+}
+
+/* ---------- react flow overrides ---------- */
+
+.react-flow__handle {
+  width: 9px;
+  height: 9px;
+  background: #55627c;
+  border: 1px solid var(--bg);
+}
+
+.react-flow__handle:hover,
+.react-flow__handle.connectionindicator:hover {
+  background: var(--blue);
+}
+
+.react-flow__edge-path {
+  stroke: #55627c;
+  stroke-width: 1.5;
+}
+
+.react-flow__edge:hover .react-flow__edge-path,
+.react-flow__edge.selected .react-flow__edge-path {
+  stroke: var(--blue);
+}
+
+.react-flow__controls {
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--node-border);
+}
+
+.react-flow__controls-button {
+  background: var(--node-bg);
+  border-bottom: 1px solid var(--node-border);
+  color: var(--text);
+  fill: var(--text);
+  width: 26px;
+  height: 26px;
+}
+
+.react-flow__controls-button:hover {
+  background: #232c40;
+}
+
+.react-flow__controls-button svg {
+  fill: var(--text);
+}
+
+.react-flow__attribution {
+  background: transparent;
+}
+
+.react-flow__attribution a {
+  color: #3a4560;
+}

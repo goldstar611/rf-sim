@@ -1,0 +1,98 @@
+import { Fragment } from 'react';
+import { Handle, Position, type NodeProps } from '@xyflow/react';
+import { getBlock } from '../engine/registry';
+import { useRFStore, type BlockFlowNode } from '../state/store';
+import { ParamControls } from './ParamControls';
+import { TimePlot } from './TimePlot';
+
+const PORT_TOP = 46;
+const PORT_GAP = 26;
+const NODE_WIDTH = 232;
+const GRAPH_WIDTH = 600;
+const GRAPH_PLOT_W = 576;
+const GRAPH_PLOT_H = 280;
+
+export function BlockNode({ id, data, selected }: NodeProps<BlockFlowNode>) {
+  const setParam = useRFStore((s) => s.setParam);
+  const setName = useRFStore((s) => s.setName);
+  const input = useRFStore((s) => s.inputs[id]);
+  const error = useRFStore((s) => s.errors[id]);
+  const edges = useRFStore((s) => s.edges);
+
+  const isWired = (handle: string): boolean =>
+    edges.some((e) => e.target === id && e.targetHandle === handle);
+
+  const def = getBlock(data.blockType);
+  if (!def) {
+    return <div className="block-node block-unknown">Unknown block: {String(data.blockType)}</div>;
+  }
+
+  const isGraph = def.type === 'timeGraph';
+  const width = isGraph ? GRAPH_WIDTH : NODE_WIDTH;
+  const inLabelled = def.inputs.length > 1;
+  const outLabelled = def.outputs.length > 1;
+
+  return (
+    <div
+      className={`block-node cat-${def.category}${selected ? ' selected' : ''}`}
+      style={{ width }}
+    >
+      {def.inputs.map((p, i) => {
+        const top = PORT_TOP + i * PORT_GAP;
+        return (
+          <Fragment key={p.key}>
+            <Handle
+              type="target"
+              position={Position.Left}
+              id={p.key}
+              style={{ top }}
+              isConnectable={!isWired(p.key)}
+            />
+            {inLabelled && (
+              <span className="port-label port-label-in" style={{ top: top - 6 }}>
+                {p.label}
+              </span>
+            )}
+          </Fragment>
+        );
+      })}
+      {def.outputs.map((p, i) => {
+        const top = PORT_TOP + i * PORT_GAP;
+        return (
+          <Fragment key={p.key}>
+            <Handle type="source" position={Position.Right} id={p.key} style={{ top }} />
+            {outLabelled && (
+              <span className="port-label port-label-out" style={{ top: top - 6 }}>
+                {p.label}
+              </span>
+            )}
+          </Fragment>
+        );
+      })}
+
+      <div className="block-header">
+        <input
+          className="block-name nodrag"
+          value={data.name ?? ''}
+          placeholder={def.label}
+          onChange={(e) => setName(id, e.target.value)}
+          spellCheck={false}
+        />
+        <span className="block-cat">{def.category}</span>
+      </div>
+
+      <div className="block-body">
+        {isGraph ? (
+          <TimePlot signal={input?.signal} width={GRAPH_PLOT_W} height={GRAPH_PLOT_H} />
+        ) : (
+          <ParamControls
+            def={def}
+            params={data.params}
+            onChange={(key, value) => setParam(id, key, value)}
+          />
+        )}
+        {error && <div className="block-error">{error}</div>}
+      </div>
+    </div>
+  );
+}
