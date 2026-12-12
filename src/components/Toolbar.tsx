@@ -28,7 +28,7 @@ export function Toolbar() {
   const exportGraph = useRFStore((s) => s.exportGraph);
   const loadGraph = useRFStore((s) => s.loadGraph);
   const showToast = useRFStore((s) => s.showToast);
-  const { screenToFlowPosition, setViewport: setFlowViewport } = useReactFlow();
+  const { screenToFlowPosition, setViewport: setFlowViewport, fitView } = useReactFlow();
   const [open, setOpen] = useState<BlockCategory | null>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -169,6 +169,7 @@ export function Toolbar() {
         onClick={() => {
           if (window.confirm('Reset the graph to the default example? Your current graph will be replaced.')) {
             resetGraph();
+            requestAnimationFrame(() => fitView({ padding: 0.15 }));
           }
         }}
       >

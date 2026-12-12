@@ -56,7 +56,7 @@ interface RFStore {
   nodes: BlockFlowNode[];
   edges: Edge[];
   settings: Settings;
-  viewport: Viewport;
+  viewport: Viewport | undefined;
   wireMode: boolean;
   wireSource: WireSource | null;
   results: Record<string, Record<string, EdgeSignal | undefined>>;
@@ -132,7 +132,12 @@ function edgesToDoc(edges: Edge[]): PersistedEdge[] {
   }));
 }
 
-function buildDoc(settings: Settings, nodes: BlockFlowNode[], edges: Edge[], viewport: Viewport): PersistedDoc {
+function buildDoc(
+  settings: Settings,
+  nodes: BlockFlowNode[],
+  edges: Edge[],
+  viewport: Viewport | undefined,
+): PersistedDoc {
   return { version: 1, settings, nodes: nodesToDoc(nodes), edges: edgesToDoc(edges), viewport };
 }
 
@@ -380,6 +385,7 @@ export const useRFStore = create<RFStore>((set, get) => ({
       nodes: defaultNodes,
       edges: defaultEdges,
       settings: defaultSettings,
+      viewport: undefined,
       results,
       inputs,
       errors,

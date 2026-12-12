@@ -255,6 +255,10 @@ duration = 20 ms (N = 2000 samples).
   on load the ReactFlow gets it as `defaultViewport` with `fitView` disabled;
   a doc without a viewport (or fresh storage) keeps the old fitView-on-mount
   behavior. Imports apply the doc viewport via `useReactFlow().setViewport`.
+  `resetGraph` clears the stored viewport (store field is
+  `Viewport | undefined`; an undefined viewport is omitted from the saved doc)
+  and the toolbar's Reset handler re-fits via `useReactFlow().fitView`
+  (rAF-deferred so the reset nodes are committed first).
 - Deleting nodes works with **Delete or Backspace** (`deleteKeyCode={['Delete', 'Backspace']}`
   in App.tsx, covering mac/Windows/Linux keyboard layouts).
 - Do not add dependencies without checking `package.json` first; the runtime
