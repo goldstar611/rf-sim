@@ -44,6 +44,7 @@ export function domainMismatchMessage(source: SignalDomain, target: SignalDomain
 const WIRE_NO_OUTPUT = 'that block has no output ports';
 const WIRE_NO_INPUT = 'that block has no input ports';
 export const WIRE_ALREADY_WIRED = 'that input is already wired — delete the existing edge first';
+export const WIRE_PORTS_MISMATCH = 'connect an output port to an input port';
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 

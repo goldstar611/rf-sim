@@ -14,7 +14,7 @@ import { BlockNode } from './components/BlockNode';
 import { Toast } from './components/Toast';
 import { Toolbar } from './components/Toolbar';
 import { getBlock } from './engine/registry';
-import { domainMismatchMessage, WIRE_ALREADY_WIRED, useRFStore } from './state/store';
+import { domainMismatchMessage, WIRE_ALREADY_WIRED, WIRE_PORTS_MISMATCH, useRFStore } from './state/store';
 
 const nodeTypes: NodeTypes = { block: BlockNode };
 
@@ -72,9 +72,18 @@ function Flow() {
 
   const onConnectEnd = (_event: MouseEvent | TouchEvent, state: FinalConnectionState) => {
     if (state.isValid !== false || !state.fromHandle || !state.toHandle) return;
+    const { showToast, nodes, edges } = useRFStore.getState();
+    const sameEnd =
+      state.fromHandle.type === state.toHandle.type &&
+      state.fromHandle.nodeId === state.toHandle.nodeId &&
+      (state.fromHandle.id ?? null) === (state.toHandle.id ?? null);
+    if (sameEnd) return;
+    if (state.fromHandle.type === state.toHandle.type) {
+      showToast(WIRE_PORTS_MISMATCH);
+      return;
+    }
     const sourceHandle = state.fromHandle.type === 'source' ? state.fromHandle : state.toHandle;
     const targetHandle = sourceHandle === state.fromHandle ? state.toHandle : state.fromHandle;
-    const { nodes, edges, showToast } = useRFStore.getState();
     const sourceNode = nodes.find((n) => n.id === sourceHandle.nodeId);
     const targetNode = nodes.find((n) => n.id === targetHandle.nodeId);
     const outPort = sourceNode
