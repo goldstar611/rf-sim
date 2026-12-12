@@ -136,7 +136,7 @@ other multi-input blocks: output length is the shorter of the two inputs,
 output rate/duration follow input A). It returns `{}` until both inputs are
 connected (partial graphs are legal, not errors) — so summing 3+ signals means
 chaining two `add` blocks.
-| `fft`         | FFT          | `utility`  | signal (time)      | spectrum (freq) | size (select 256–8192, powers of two, default 1024); window (select rectangular/hann, default rectangular) |
+| `fft`         | FFT          | `utility`  | signal (time)      | spectrum (freq) | size (select 256–8192, powers of two, default 1024); window (select rectangular/hann/blackmanHarris, default rectangular) |
 | `ifft`        | IFFT         | `utility`  | spectrum (freq)    | signal (time)   | –                                                          |
 | `timeGraph`   | Time Graph   | `sink`     | signal             | –       | – (renders `TimePlot`)                                             |
 | `freqGraph`   | Freq Graph   | `sink`     | spectrum           | –       | – (renders `FrequencyPlot`)                                        |
@@ -145,15 +145,16 @@ FFT/IFFT are explicit time↔frequency converters (not a hidden conversion
 inside the sink) so future frequency-domain processing — e.g. OFDM subcarrier
 mapping — can compose on `Spectrum` directly. The `fft` block takes the first
 `size` samples of its input and zero-pads if shorter. **Window option**
-(`window` param, select rectangular/hann, default rectangular): the Hann
-window is applied over the *actual* `n` samples before zero-padding
-(never over the padded length), and the windowed samples are divided by the
-window's coherent gain (mean of the applied window) so a bin-centered tone
-keeps the same calibrated peak magnitude as rectangular (amplitude A → 0.5).
-Known side effect: even a bin-centered tone spreads ±1 bin with Hann
-(main-lobe width), which is expected. Invalid/unknown `window` values fall
-back to rectangular (same pattern as `size`). Blackman-Harris remains a
-planned follow-up window.
+(`window` param, select rectangular/hann/blackmanHarris, default
+rectangular): the Hann and Blackman-Harris windows are applied over the
+*actual* `n` samples before zero-padding (never over the padded length), and
+the windowed samples are divided by the window's coherent gain (mean of the
+applied window) so a bin-centered tone keeps the same calibrated peak
+magnitude as rectangular (amplitude A → 0.5). Known side effect: a
+bin-centered tone spreads beyond its own bin under any window (main-lobe
+width: ±1 bin with Hann, ±3 bins with Blackman-Harris), which is expected.
+Invalid/unknown `window` values fall back to rectangular (same pattern as
+`size`).
 Invalid `size` values fall back to 1024. `ifft` returns the real part scaled
 by 1/N. Display is 0…Fs/2 only (no fftshift); that is lossless for real
 signals (conjugate symmetry) but fftshift + a complex (I/Q) time domain are
@@ -193,6 +194,12 @@ duration = 20 ms (N = 2000 samples).
   reintroduce absolute `PORT_TOP`-style offsets in JSX.
 - Interactive canvas/knob elements must carry the `nodrag nowheel` classes so
   React Flow doesn't hijack their pointer/wheel events.
+- Param `<select>`s auto-size to their longest option label (`.param select`
+  is `width: auto; min-width: 84px` in `index.css`), so long option labels
+  (e.g. "Blackman-Harris") fit without abbreviating; the 84 px minimum keeps
+  short selects (e.g. FFT `size`) visually stable. When option labels grow
+  past the 232 px node width the param rows wrap — expected, the node just
+  grows taller.
 - **Wire tool (`w`):** pressing `w` toggles a LabVIEW-style two-click wiring
   mode (state in the store: `wireMode` / `wireSource`; `Escape` or `w` exits).
   First click on a node picks its first output port as the pending source

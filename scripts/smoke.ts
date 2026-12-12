@@ -354,16 +354,47 @@ if (isSpectrum(hwSpec)) {
 check('hann peak bin = 10', hwPeakBin === 10, `got ${hwPeakBin}`);
 check('hann peak magnitude calibrated ~0.5', Math.abs(hwPeakMag - 0.5) < 1e-3, `got ${hwPeakMag}`);
 
+console.log('fft blackman-harris window:');
+const bhNodes: EngineNode[] = [
+  hwTone,
+  { id: 'bh-ff', type: 'fft', params: { size: '1024', window: 'blackmanHarris' } },
+];
+const bhEdges: EngineEdge[] = [
+  { id: 'bh1', source: 'hw-tone', sourceHandle: 'signal', target: 'bh-ff', targetHandle: 'signal' },
+];
+const bhRes = evaluate(bhNodes, bhEdges, ctx);
+const bhSpec = bhRes.results['bh-ff']?.spectrum;
+check('blackman-harris window no errors', Object.keys(bhRes.errors).length === 0, JSON.stringify(bhRes.errors));
+
+let bhPeakBin = -1;
+let bhPeakMag = 0;
+if (isSpectrum(bhSpec)) {
+  const n = bhSpec.fftSize;
+  for (let k = 0; k <= n / 2; k++) {
+    const re = bhSpec.bins[k * 2];
+    const im = bhSpec.bins[k * 2 + 1];
+    const mag = Math.sqrt(re * re + im * im) / n;
+    if (mag > bhPeakMag) {
+      bhPeakMag = mag;
+      bhPeakBin = k;
+    }
+  }
+}
+check('bh peak bin = 10', bhPeakBin === 10, `got ${bhPeakBin}`);
+check('bh peak magnitude calibrated ~0.5', Math.abs(bhPeakMag - 0.5) < 1e-3, `got ${bhPeakMag}`);
+
 console.log('fft hann leakage:');
 const leakToneFreq = (10.5 * ctx.sampleRate) / 1024;
 const leakNodes: EngineNode[] = [
   { id: 'lk-tone', type: 'sineSource', params: { ...defaultParams('sineSource'), frequency: leakToneFreq } },
   { id: 'lk-rect', type: 'fft', params: { size: '1024', window: 'rectangular' } },
   { id: 'lk-hann', type: 'fft', params: { size: '1024', window: 'hann' } },
+  { id: 'lk-bh', type: 'fft', params: { size: '1024', window: 'blackmanHarris' } },
 ];
 const leakEdges: EngineEdge[] = [
   { id: 'lk1', source: 'lk-tone', sourceHandle: 'signal', target: 'lk-rect', targetHandle: 'signal' },
   { id: 'lk2', source: 'lk-tone', sourceHandle: 'signal', target: 'lk-hann', targetHandle: 'signal' },
+  { id: 'lk3', source: 'lk-tone', sourceHandle: 'signal', target: 'lk-bh', targetHandle: 'signal' },
 ];
 const leakRes = evaluate(leakNodes, leakEdges, ctx);
 check('leakage graph no errors', Object.keys(leakRes.errors).length === 0, JSON.stringify(leakRes.errors));
@@ -381,8 +412,12 @@ const sideEnergy = (spec: unknown): number => {
 };
 const rectSide = sideEnergy(leakRes.results['lk-rect']?.spectrum);
 const hannSide = sideEnergy(leakRes.results['lk-hann']?.spectrum);
+const bhSide = sideEnergy(leakRes.results['lk-bh']?.spectrum);
 check('hann sidelobes far below rectangular', hannSide < rectSide / 10, `rect=${rectSide} hann=${hannSide}`);
 check('hann far sidelobe energy tiny', hannSide < 0.01, `got ${hannSide}`);
+check('bh sidelobes far below rectangular', bhSide < rectSide / 100, `rect=${rectSide} bh=${bhSide}`);
+check('bh sidelobes below hann', bhSide < hannSide, `hann=${hannSide} bh=${bhSide}`);
+check('bh far sidelobe energy tiny', bhSide < 0.001, `got ${bhSide}`);
 
 console.log('fft invalid window fallback:');
 const invWinNodes: EngineNode[] = [

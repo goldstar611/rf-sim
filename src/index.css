@@ -364,6 +364,11 @@ body {
   width: 84px;
 }
 
+.param select {
+  width: auto;
+  min-width: 84px;
+}
+
 .param-check {
   flex-direction: row;
   align-items: center;

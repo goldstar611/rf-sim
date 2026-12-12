@@ -22,6 +22,26 @@ function hannWindow(n: number): Float32Array {
   return w;
 }
 
+function blackmanHarrisWindow(n: number): Float32Array {
+  const w = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const t = (2 * Math.PI * i) / (n - 1);
+    w[i] =
+      0.35875 -
+      0.48829 * Math.cos(t) +
+      0.14128 * Math.cos(2 * t) -
+      0.01168 * Math.cos(3 * t);
+  }
+  return w;
+}
+
+function windowSamples(kind: ParamValue, n: number): Float32Array | undefined {
+  if (n <= 1) return undefined;
+  if (kind === 'hann') return hannWindow(n);
+  if (kind === 'blackmanHarris') return blackmanHarrisWindow(n);
+  return undefined;
+}
+
 const fft: BlockDef = {
   type: 'fft',
   label: 'FFT',
@@ -45,8 +65,9 @@ const fft: BlockDef = {
       kind: 'select',
       default: 'rectangular',
       options: [
-        { value: 'rectangular', label: 'None' },
+        { value: 'rectangular', label: 'Rectangular' },
         { value: 'hann', label: 'Hann' },
+        { value: 'blackmanHarris', label: 'Blackman-Harris' },
       ],
     },
   ],
@@ -58,19 +79,17 @@ const fft: BlockDef = {
     const sig = inputs.signal;
     if (!sig || isSpectrum(sig)) return {};
     const size = fftSize(params);
-    const windowed = params.window === 'hann';
     const reim = new Float32Array(size * 2);
     const samples = sig.samples;
     const n = Math.min(size, samples.length);
-    let gain = 1;
-    if (windowed && n > 1) {
-      const w = hannWindow(n);
+    const w = windowSamples(params.window, n);
+    if (w) {
       let sum = 0;
       for (let i = 0; i < n; i++) {
         reim[i * 2] = samples[i] * w[i];
         sum += w[i];
       }
-      gain = sum / n;
+      const gain = sum / n;
       for (let i = 0; i < n; i++) reim[i * 2] /= gain;
     } else {
       for (let i = 0; i < n; i++) reim[i * 2] = samples[i];

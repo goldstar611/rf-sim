@@ -6,6 +6,39 @@ invariants, block registry, conventions). This file only records what an
 agent would otherwise have to re-discover by reading every source file.
 When you finish a session, update both files.
 
+## Session: Blackman-Harris window + auto-width selects
+
+User request (first open item from the list), with an explicit constraint:
+the FFT window dropdown must actually fit its option text (the 84 px select
+was why the rectangular option displayed as "None").
+
+- **Engine** (`fft.ts`): new `blackmanHarris` option — the symmetric 4-term
+  Blackman-Harris window (coefficients 0.35875 / 0.48829 / 0.14128 /
+  0.01168). Window construction refactored into a `windowSamples(kind, n)`
+  helper returning the window or `undefined` (rectangular / unknown value /
+  n ≤ 1); `process` applies it generically with the same coherent-gain
+  (mean-of-window) normalization Hann used, so bin-centered tones stay
+  calibrated at A/2 for every window. Fallback pattern unchanged: unknown
+  `window` values → rectangular.
+- **Dropdown width** (`index.css`): `.param select` is now
+  `width: auto; min-width: 84px` — selects size to their longest option in
+  every browser, so nothing truncates regardless of label length. With the
+  constraint gone, the rectangular option's display label was restored from
+  "None" to "Rectangular" (stored value `rectangular` unchanged; no
+  migration). Short selects (FFT `size`) keep the 84 px look via the
+  min-width. The two FFT selects may wrap to two rows inside the 232 px node
+  with the longest label — expected, the node just grows.
+- **Main-lobe extent measured numerically** (window DTFT at integer-bin
+  offsets, N=1024): Hann significant ±1 bin (nulls ±2); Blackman-Harris
+  significant ±3 bins (−36 dB at ±3, nulls at ±4). Documented in AGENTS.md.
+- Smoke: +6 checks — BH coherent-tone calibration (peak bin 10, magnitude
+  ≈ 0.5 within 1e-3) and BH leakage on the 10.5-bin fractional tone
+  (sidelobe RMS < rect/100, < hann, < 0.001); leakage graph gained a third
+  FFT node. **89 checks total** — note the count includes 7 checks from
+  parallel `add`-block work that appeared in the tree during this session
+  (untracked `src/engine/blocks/add.ts` + registry import + smoke section +
+  AGENTS.md docs); that work is untouched by this session.
+
 ## Session: viewport persistence
 
 User bug report: with a large layout, refresh always zoomed out/fit — the
@@ -342,11 +375,12 @@ the old `initial*` consts). Toolbar gained a **Reset** button (with a
 ## Known open items (minor, all cosmetic or future-proofing)
 
 - **Window functions**: the `fft` block has a `window` select
-  (rectangular/hann, default rectangular). Hann is applied over the actual
-  samples before zero-padding and divided by its coherent gain (mean) so
-  bin-centered tone amplitudes stay calibrated; a bin-centered tone spreads
-  ±1 bin under Hann (main-lobe width) — expected. Blackman-Harris remains a
-  planned follow-up.
+  (rectangular/hann/blackmanHarris, default rectangular). Windows are
+  applied over the actual samples before zero-padding and divided by their
+  coherent gain (mean) so bin-centered tone amplitudes stay calibrated; a
+  bin-centered tone spreads beyond its own bin under any window (±1 bin
+  Hann, ±3 bins Blackman-Harris — main-lobe width) — expected. Other
+  windows (flat-top, Kaiser, …) are possible follow-ups.
 - **fftshift + complex time domain deferred** (user-agreed): display is
   0…Fs/2, lossless for real signals. OFDM-style complex (I/Q) signals need a
   complex time-domain `Signal` variant plus fftshift display. `Spectrum` bins
@@ -397,7 +431,7 @@ the old `initial*` consts). Toolbar gained a **Reset** button (with a
 ```bash
 npm run lint                 # oxlint, must be clean (no comments in code)
 npm run build                # tsc -b && vite build
-npx -y tsx scripts/smoke.ts  # 76 checks must pass
+npx -y tsx scripts/smoke.ts  # 89 checks must pass
 ```
 
 After adding/changing a block or engine behavior: update `AGENTS.md` in the
