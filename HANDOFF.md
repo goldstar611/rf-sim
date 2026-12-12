@@ -9,11 +9,28 @@ When you finish a session, update both files.
 ## State of the project
 
 Stable and verified: `npm run lint` clean, `npm run build` succeeds,
-`npx -y tsx scripts/smoke.ts` passes all 50 checks. Git repo initialized on
+`npx -y tsx scripts/smoke.ts` passes all 62 checks. Git repo initialized on
 branch `master` with root commit `ac6670f` (initial import of all sources;
 `dist/` and `node_modules/` are gitignored). `dist/` in the tree is current
 (contains the frequency-domain blocks, toolbar dropdowns, FrequencyPlot zoom,
-and localStorage autosave).
+localStorage autosave, and graph file export/import).
+
+## Session: graph file export/import
+
+Extension of the persistence MVP (user-chosen next move from the open-items
+list). **Export** downloads the current graph as pretty-printed JSON
+(`rf-sim-graph.json`) via Blob + detached-anchor click; **Import** uses a
+hidden `<input type="file">` behind a toolbar button, reads the file with
+`File.text()`, validates with `parseDoc`, and swaps the graph in through the
+new `loadGraph` store action (restores `nodeCounter` via `maxIdCounter`,
+re-evaluates, resets wire mode). No confirm on import — the file picker is
+the deliberate step (unlike Reset). Feedback is toast-based: "graph imported"
+on success; distinct messages for an invalid file vs an unreadable one.
+Doc-building was deduplicated into `buildDoc(settings, nodes, edges)` in
+store.ts, shared by the autosave subscriber and `exportGraph`. Toolbar order:
+Export / Import / Reset. Smoke: +8 round-trip checks (rich doc with boolean/
+string params and a node name → `JSON.stringify(doc, null, 2)` → `parseDoc`
+→ all fields preserved, `maxIdCounter` correct); total 62 checks.
 
 ## Session: AM normalization checkbox
 
@@ -246,9 +263,9 @@ the old `initial*` consts). Toolbar gained a **Reset** button (with a
   full-range instead.
 - **Resampler is preview-grade**: no anti-alias filter (documented in
   AGENTS.md). A proper polyphase resampler is the obvious upgrade path.
-- **Persistence MVP done** (localStorage autosave + reset button); file
-  export/import (JSON) + a runtime `loadGraph` action are the natural
-  extension, reusing `parseDoc`/serialization.
+- **Persistence complete** (localStorage autosave + reset + file
+  export/import via `exportGraph`/`loadGraph`, JSON round-trip through
+  `parseDoc`). Nothing pending on this thread.
 - **`num()` clamping**: blocks fall back to defaults on NaN but do not clamp
   out-of-range values (knob UI clamps, direct param writes could bypass).
 
@@ -270,7 +287,7 @@ the old `initial*` consts). Toolbar gained a **Reset** button (with a
 ```bash
 npm run lint                 # oxlint, must be clean (no comments in code)
 npm run build                # tsc -b && vite build
-npx -y tsx scripts/smoke.ts  # 40 checks must pass
+npx -y tsx scripts/smoke.ts  # 62 checks must pass
 ```
 
 After adding/changing a block or engine behavior: update `AGENTS.md` in the

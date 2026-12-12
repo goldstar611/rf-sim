@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { useReactFlow } from '@xyflow/react';
 import { listBlocks } from '../engine/registry';
 import type { BlockCategory, BlockDef } from '../engine/types';
+import { parseDoc } from '../state/persistence';
 import { useRFStore } from '../state/store';
 
 const CATEGORY_ORDER: BlockCategory[] = ['source', 'modulation', 'utility', 'sink'];
@@ -24,9 +25,13 @@ export function Toolbar() {
   const settings = useRFStore((s) => s.settings);
   const setSettings = useRFStore((s) => s.setSettings);
   const resetGraph = useRFStore((s) => s.resetGraph);
+  const exportGraph = useRFStore((s) => s.exportGraph);
+  const loadGraph = useRFStore((s) => s.loadGraph);
+  const showToast = useRFStore((s) => s.showToast);
   const { screenToFlowPosition } = useReactFlow();
   const [open, setOpen] = useState<BlockCategory | null>(null);
   const barRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   const blocks = listBlocks();
   const categories = orderedCategories(blocks);
@@ -54,6 +59,25 @@ export function Toolbar() {
     });
     addNode(type, pos);
     setOpen(null);
+  };
+
+  const onImportFile = (e: ChangeEvent<HTMLInputElement>) => {
+    const input = e.target;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    file
+      .text()
+      .then((raw) => {
+        const doc = parseDoc(raw);
+        if (!doc) {
+          showToast('import failed: not a valid RF Sim graph file');
+          return;
+        }
+        loadGraph(doc);
+        showToast('graph imported');
+      })
+      .catch(() => showToast('import failed: could not read file'));
   };
 
   return (
@@ -123,6 +147,20 @@ export function Toolbar() {
         />
         <span className="toolbar-label">ms</span>
       </div>
+
+      <button className="tbtn" title="Download the current graph as a JSON file" onClick={exportGraph}>
+        Export
+      </button>
+      <button className="tbtn" title="Load a graph from a JSON file" onClick={() => fileRef.current?.click()}>
+        Import
+      </button>
+      <input
+        ref={fileRef}
+        type="file"
+        accept="application/json,.json"
+        style={{ display: 'none' }}
+        onChange={onImportFile}
+      />
 
       <button
         className="tbtn"

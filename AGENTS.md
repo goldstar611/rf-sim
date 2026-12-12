@@ -68,7 +68,7 @@ src/components/
   ParamControls.tsx knob/number/select/checkbox widgets from ParamDef
   TimePlot.tsx     canvas waveform with pan/zoom/autoscale
   FrequencyPlot.tsx canvas spectrum (dB magnitude, autoscale toggle; wheel zoom + drag pan when off)
-  Toolbar.tsx      per-category add-block dropdowns + global Fs/duration settings
+  Toolbar.tsx      per-category add-block dropdowns + Fs/duration + reset/export/import
   Toast.tsx        transient error/warning toast (store-driven, auto-dismiss ~4.5s)
 scripts/smoke.ts   engine assertions (run with tsx)
 ```
@@ -220,8 +220,10 @@ duration = 20 ms (N = 2000 samples).
   (300 ms debounce so drags don't thrash storage); on load the store hydrates
   from it, falling back to the default example when absent/corrupt/
   version-mismatched. `resetGraph` clears storage and restores the default
-  example. File export/import is a planned extension reusing
-  `parseDoc`/serialization.
+  example. File export/import ships on the same doc: `exportGraph` downloads
+  the graph as pretty-printed JSON (`rf-sim-graph.json`); Import reads a file,
+  validates with `parseDoc`, and `loadGraph` swaps in the graph (counter
+  restored via `maxIdCounter`); toasts report success or failure reason.
 - Deleting nodes works with **Delete or Backspace** (`deleteKeyCode={['Delete', 'Backspace']}`
   in App.tsx, covering mac/Windows/Linux keyboard layouts).
 - Do not add dependencies without checking `package.json` first; the runtime

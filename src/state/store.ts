@@ -13,7 +13,7 @@ import { defaultParams, getBlock } from '../engine/registry';
 import type { EdgeSignal, EngineEdge, EngineNode, ParamValue, SignalDomain } from '../engine/types';
 import '../engine/blocks';
 import { clearDoc, maxIdCounter, readDoc, writeDoc } from './persistence';
-import type { PersistedEdge, PersistedNode } from './persistence';
+import type { PersistedDoc, PersistedEdge, PersistedNode } from './persistence';
 
 export interface BlockNodeData extends Record<string, unknown> {
   blockType: string;
@@ -71,6 +71,8 @@ interface RFStore {
   setName: (nodeId: string, name: string) => void;
   setSettings: (patch: Partial<Settings>) => void;
   resetGraph: () => void;
+  exportGraph: () => void;
+  loadGraph: (doc: PersistedDoc) => void;
 }
 
 let nodeCounter = 0;
@@ -118,6 +120,10 @@ function edgesToDoc(edges: Edge[]): PersistedEdge[] {
     target: e.target,
     targetHandle: e.targetHandle,
   }));
+}
+
+function buildDoc(settings: Settings, nodes: BlockFlowNode[], edges: Edge[]): PersistedDoc {
+  return { version: 1, settings, nodes: nodesToDoc(nodes), edges: edgesToDoc(edges) };
 }
 
 function docToNodes(list: PersistedNode[]): BlockFlowNode[] {
@@ -353,17 +359,46 @@ export const useRFStore = create<RFStore>((set, get) => ({
       wireSource: null,
     });
   },
+
+  exportGraph: () => {
+    const { settings, nodes, edges } = get();
+    const blob = new Blob([JSON.stringify(buildDoc(settings, nodes, edges), null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'rf-sim-graph.json';
+    link.click();
+    URL.revokeObjectURL(url);
+  },
+
+  loadGraph: (doc) => {
+    nodeCounter = Math.max(nodeCounter, maxIdCounter(doc));
+    const nextNodes = docToNodes(doc.nodes);
+    const nextEdges = docToEdges(doc.edges);
+    const { results, inputs, errors } = evaluate(
+      toEngineNodes(nextNodes),
+      toEngineEdges(nextEdges),
+      doc.settings,
+    );
+    set({
+      nodes: nextNodes,
+      edges: nextEdges,
+      settings: doc.settings,
+      results,
+      inputs,
+      errors,
+      wireMode: false,
+      wireSource: null,
+    });
+  },
 }));
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 useRFStore.subscribe((state) => {
   if (saveTimer !== null) clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    writeDoc({
-      version: 1,
-      settings: state.settings,
-      nodes: nodesToDoc(state.nodes),
-      edges: edgesToDoc(state.edges),
-    });
-  }, 300);
+    saveTimer = setTimeout(() => {
+      writeDoc(buildDoc(state.settings, state.nodes, state.edges));
+    }, 300);
 });

@@ -339,6 +339,41 @@ const mixed = parseDoc(mixedRaw);
 check('parseDoc drops malformed nodes', mixed?.nodes.length === 1 && mixed?.nodes[0].id === 'good-1');
 check('parseDoc drops malformed edges', mixed?.edges.length === 1 && mixed?.edges[0].id === 'e-1');
 
+console.log('export/import round-trip:');
+const exportDoc = {
+  version: 1,
+  settings: { sampleRate: 50000, duration: 0.05 },
+  nodes: [
+    {
+      id: 'sineSource-1',
+      position: { x: 5, y: 10 },
+      data: { blockType: 'sineSource', name: 'Carrier', params: { frequency: 1000, amplitude: 1.5, phase: 0 } },
+    },
+    {
+      id: 'amModulator-2',
+      position: { x: 200, y: 50 },
+      data: { blockType: 'amModulator', params: { modulationIndex: 0.8, peakNormalize: false } },
+    },
+    { id: 'fft-3', position: { x: 400, y: 50 }, data: { blockType: 'fft', params: { size: '2048' } } },
+  ],
+  edges: [
+    { id: 'e-1', source: 'sineSource-1', sourceHandle: 'signal', target: 'amModulator-2', targetHandle: 'carrier' },
+    { id: 'e-2', source: 'amModulator-2', sourceHandle: 'signal', target: 'fft-3', targetHandle: 'signal' },
+  ],
+};
+const reparsed = parseDoc(JSON.stringify(exportDoc, null, 2));
+check('round-trip: stringify/parse succeeds', reparsed !== null);
+check('round-trip: keeps all nodes', reparsed?.nodes.length === 3);
+check('round-trip: keeps all edges', reparsed?.edges.length === 2);
+check(
+  'round-trip: keeps settings',
+  reparsed?.settings.sampleRate === 50000 && reparsed?.settings.duration === 0.05,
+);
+check('round-trip: keeps node name', reparsed?.nodes[0].data.name === 'Carrier');
+check('round-trip: keeps boolean param', reparsed?.nodes[1].data.params.peakNormalize === false);
+check('round-trip: keeps string param', reparsed?.nodes[2].data.params.size === '2048');
+check('round-trip: maxIdCounter = 3', reparsed !== null && maxIdCounter(reparsed) === 3);
+
 if (failures > 0) {
   console.error(`\n${failures} check(s) failed`);
   process.exit(1);
