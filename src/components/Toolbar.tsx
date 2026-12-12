@@ -126,6 +126,13 @@ export function Toolbar() {
       <span className="toolbar-hint">
         w = wire tool · drag knob · shift = fine · dbl-click = reset · del / backspace = remove selection
       </span>
+
+      <span className="domain-legend">
+        <span className="legend-dot dot-time" />
+        time
+        <span className="legend-dot dot-freq" />
+        freq
+      </span>
     </div>
   );
 }

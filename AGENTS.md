@@ -67,6 +67,7 @@ src/components/
   TimePlot.tsx     canvas waveform with pan/zoom/autoscale
   FrequencyPlot.tsx canvas spectrum (dB magnitude, autoscale toggle; wheel zoom + drag pan when off)
   Toolbar.tsx      per-category add-block dropdowns + global Fs/duration settings
+  Toast.tsx        transient error/warning toast (store-driven, auto-dismiss ~4.5s)
 scripts/smoke.ts   engine assertions (run with tsx)
 ```
 
@@ -174,6 +175,32 @@ duration = 20 ms (N = 2000 samples).
   (one edge per input handle) and skips clicks on form controls inside nodes.
   In wire mode the canvas gets a `wire-mode` class (crosshair cursor) and the
   pending source node gets a `wire-source` glow; the toolbar shows a badge.
+  Failed attempts are no longer silent: they exit wire mode AND raise a toast
+  (`showToast` in the store) explaining why — no outputs / no inputs / input
+  already wired / domain mismatch with an FFT or IFFT suggestion.
+- **Cross-domain connection feedback:** cross-domain edges are still rejected
+  by `isValidConnection` (App.tsx), but three layers of UI explain it:
+  1. `onConnectEnd` in App.tsx fires for rejected drops with
+     `FinalConnectionState.isValid === false` and both handles present
+     (verified against v13 source: hovering an already-wired handle also sets
+     `toHandle` with `isValid: false`, since `toHandle` is populated even when
+     `connectable`/`connectableend` classes are missing). It toasts
+     "domain mismatch — insert a FFT/IFFT block" (helpers
+     `domainMismatchMessage` / `converterForDomain` in store.ts) or
+     "input already wired" (`WIRE_ALREADY_WIRED`).
+  2. Ports are color-coded by domain: `port-time` (blue `--dom-time`) vs
+     `port-freq` (orange `--dom-freq`) classes on the `Handle`, plus a
+     dot legend in the toolbar (`domain-legend`).
+  3. During a connection drag, the `Port` sub-component in BlockNode.tsx
+     subscribes per-handle via `useConnection` (selector returns the hovered
+     handle's `isValid` or `null` — primitives only, so re-renders are limited
+     to the hovered handle). Hovered handles ring green (`port-valid`) when
+     connectable and red + shake (`port-invalid`) when not. There is no
+     built-in `invalid` CSS class on handles in v13 — only `valid` — which is
+     why this is computed manually.
+  Options discussed but deferred: auto-inserting the converter block
+  (with or without confirmation) and letting the edge exist with engine-error
+  badges — see HANDOFF.md open items.
 - Node/edge IDs come from one shared counter (`nextId`); edge IDs are prefixed
   `e-`, node IDs `<type>-<n>`.
 - Deleting nodes works with **Delete or Backspace** (`deleteKeyCode={['Delete', 'Backspace']}`

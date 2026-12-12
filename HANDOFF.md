@@ -14,7 +14,59 @@ branch `master` with root commit `ac6670f` (initial import of all sources;
 `dist/` and `node_modules/` are gitignored). `dist/` in the tree is current
 (contains the frequency-domain blocks and the toolbar dropdowns).
 
-## What the last session did (in order) — frequency-domain support
+## What the last session did (in order) — cross-domain connection UX feedback
+
+User problem: dragging a Freq Graph output onto a time-domain sink (or vice
+versa) was **silently rejected** — `isValidConnection` returned `false` and
+wire mode exited without a word. Fix shipped (options 1–3 of a discussion;
+4–5 documented below under open items), all UI-only, engine untouched:
+
+1. **Toast on rejected attempts** — store gained `toast: string | null` +
+   `showToast(message)` (module-level timer, auto-dismiss 4.5 s; new
+   `Toast.tsx` rendered in `flow-wrap`, red-tinted `.toast` style). Two paths
+   raise it: `onConnectEnd` in App.tsx (fires for invalid drops with
+   `FinalConnectionState.isValid === false` + both handles) and the wire tool
+   (`wireSelectNode`), which previously returned silently on no-outputs /
+   no-inputs / no-compatible-input. Distinguishes "already wired" from
+   "domain mismatch"; the mismatch message names the converter
+   (`domainMismatchMessage` / `converterForDomain` in store.ts, so text stays
+   in one place).
+2. **Domain-colored ports** — every `Handle` gets `port-time` (blue) or
+   `port-freq` (orange) via a new `Port` sub-component in BlockNode.tsx;
+   `--dom-time` / `--dom-freq` in index.css; dot legend at the right end of
+   the toolbar (`domain-legend`). Wire mode's crosshair cursor rules and the
+   old `.connectionindicator:hover` blue were kept/absorbed accordingly.
+3. **Live invalid ring during drag** — same `Port` component calls
+   `useConnection` with a per-handle selector returning the hovered handle's
+   `isValid` (or `null` otherwise). Selected value is a primitive, so only
+   the hovered handle re-renders. Green ring when valid, red + shake when
+   not. **v13 gotcha: handles have no `invalid` CSS class** (only `valid`,
+   plus `connectingfrom`/`connectingto`/`connectionindicator`), so validity
+   must be read from connection state — do not try to style `.invalid`.
+
+Verification: oxlint clean, `npm run build` OK, smoke still 40/40 (engine
+untouched, no new assertions needed).
+
+### Options discussed but deferred (user chose to document, not build)
+
+- **Option 4 — auto-insert converter on cross-domain connect:** instead of
+  rejecting, insert an `fft` (time→freq) or `ifft` (freq→time) block between
+  the two nodes and wire through it. Two flavors: fully automatic (wire "just
+  works", but surprising, clutters the graph on accidental drops) vs toast
+  with an "insert FFT/IFFT?" action button (explicit, teaches the model —
+  the recommended variant if picked up). Implementation sketch: reuse
+  `converterForDomain`; in `commitConnection`-adjacent store action, splice
+  the new node between source/target with a reasonable position (midpoint of
+  the two nodes), then wire source→converter→target in one `set`.
+- **Option 5 — accept the edge, surface engine error:** drop the domain check
+  from `isValidConnection`, let the edge exist, and show the existing engine
+  `errors[id] = 'domain mismatch (...)'` as a badge on the node. Cheap (the
+  engine already errors these nodes) but leaves a dangling edge and pushes
+  the fix entirely onto the user; worse discovery than 1–3 but more honest
+  about graph state. Probably only worth doing if the engine ever needs to
+  tolerate mixed-domain graphs (e.g. implicit-conversion mode).
+
+## Previous session (frequency-domain support)
 
 User decision: **explicit FFT/IFFT blocks**, not a hidden time→freq conversion
 inside the sink — communication systems (OFDM) work in the frequency domain,
