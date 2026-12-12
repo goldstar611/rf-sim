@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Spectrum } from '../engine/types';
+import type { PersistedPlot } from '../state/persistence';
 
 interface FrequencyPlotProps {
   spectrum?: Spectrum;
   width: number;
   height: number;
+  state?: PersistedPlot;
+  onChange: (state: PersistedPlot) => void;
 }
 
 const MARGIN = { left: 46, right: 12, top: 12, bottom: 26 };
@@ -18,10 +21,10 @@ function fmtFreq(v: number): string {
   return v.toFixed(0);
 }
 
-export function FrequencyPlot({ spectrum, width, height }: FrequencyPlotProps) {
+export function FrequencyPlot({ spectrum, width, height, state, onChange }: FrequencyPlotProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [auto, setAuto] = useState(true);
-  const [view, setView] = useState<{ f0: number; f1: number } | null>(null);
+  const auto = state?.auto ?? true;
+  const view = state?.view ?? null;
   const [panning, setPanning] = useState(false);
   const drag = useRef<{ startX: number; f0: number; f1: number } | null>(null);
 
@@ -59,8 +62,8 @@ export function FrequencyPlot({ spectrum, width, height }: FrequencyPlotProps) {
     const binWidth = sr / n;
     const nyq = sr / 2;
 
-    const f0 = auto || !view ? 0 : view.f0;
-    const f1 = auto || !view ? nyq : view.f1;
+    const f0 = auto || !view ? 0 : view.start;
+    const f1 = auto || !view ? nyq : view.end;
 
     const db = new Float32Array(lastBin + 1);
     for (let k = 0; k <= lastBin; k++) {
@@ -162,18 +165,16 @@ export function FrequencyPlot({ spectrum, width, height }: FrequencyPlotProps) {
       const fx = Math.min(1, Math.max(0, (e.clientX - rect.left - MARGIN.left) / pw));
       const factor = e.deltaY > 0 ? 1.25 : 1 / 1.25;
       const nyq = spectrum.sampleRate / 2;
-      setView((v) => {
-        const cur = v ?? { f0: 0, f1: nyq };
-        const span = cur.f1 - cur.f0;
-        const newSpan = Math.min(nyq, Math.max(nyq / 500, span * factor));
-        const anchor = cur.f0 + fx * span;
-        const nf0 = Math.min(Math.max(0, anchor - fx * newSpan), nyq - newSpan);
-        return { f0: nf0, f1: nf0 + newSpan };
-      });
+      const cur = view ?? { start: 0, end: nyq };
+      const span = cur.end - cur.start;
+      const newSpan = Math.min(nyq, Math.max(nyq / 500, span * factor));
+      const anchor = cur.start + fx * span;
+      const nf0 = Math.min(Math.max(0, anchor - fx * newSpan), nyq - newSpan);
+      onChange({ auto: false, view: { start: nf0, end: nf0 + newSpan } });
     };
     canvas.addEventListener('wheel', onWheel, { passive: false });
     return () => canvas.removeEventListener('wheel', onWheel);
-  }, [auto, spectrum, pw]);
+  }, [auto, spectrum, pw, view, onChange]);
 
   return (
     <div className="plot-wrap">
@@ -184,8 +185,8 @@ export function FrequencyPlot({ spectrum, width, height }: FrequencyPlotProps) {
         onPointerDown={(e) => {
           if (auto || !spectrum) return;
           e.currentTarget.setPointerCapture(e.pointerId);
-          const cur = view ?? { f0: 0, f1: nyquist };
-          drag.current = { startX: e.clientX, f0: cur.f0, f1: cur.f1 };
+          const cur = view ?? { start: 0, end: nyquist };
+          drag.current = { startX: e.clientX, f0: cur.start, f1: cur.end };
           setPanning(true);
         }}
         onPointerMove={(e) => {
@@ -194,7 +195,7 @@ export function FrequencyPlot({ spectrum, width, height }: FrequencyPlotProps) {
           const span = d.f1 - d.f0;
           const df = (-(e.clientX - d.startX) / pw) * span;
           const nf0 = Math.min(Math.max(0, d.f0 + df), nyquist - span);
-          setView({ f0: nf0, f1: nf0 + span });
+          onChange({ auto: false, view: { start: nf0, end: nf0 + span } });
         }}
         onPointerUp={() => {
           drag.current = null;
@@ -203,7 +204,7 @@ export function FrequencyPlot({ spectrum, width, height }: FrequencyPlotProps) {
       />
       <button
         className={`autoscale-btn nodrag ${auto ? 'on' : ''}`}
-        onClick={() => setAuto((a) => !a)}
+        onClick={() => onChange({ auto: !auto, view })}
         title="Toggle automatic axis scaling"
       >
         autoscale

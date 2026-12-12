@@ -2,10 +2,20 @@ import type { ParamValue } from '../engine/types';
 
 export const STORAGE_KEY = 'web-rf-sim.graph';
 
+export interface PersistedPlot {
+  auto?: boolean;
+  view?: { start: number; end: number } | null;
+}
+
 export interface PersistedNode {
   id: string;
   position: { x: number; y: number };
-  data: { blockType: string; name?: string; params: Record<string, ParamValue> };
+  data: {
+    blockType: string;
+    name?: string;
+    params: Record<string, ParamValue>;
+    plot?: PersistedPlot;
+  };
 }
 
 export interface PersistedEdge {
@@ -47,6 +57,29 @@ function isValidEdge(e: unknown): e is PersistedEdge {
   return typeof e.id === 'string' && typeof e.source === 'string' && typeof e.target === 'string';
 }
 
+function sanitizePlot(p: unknown): PersistedPlot | undefined {
+  if (!isRecord(p)) return undefined;
+  const out: PersistedPlot = {};
+  if (typeof p.auto === 'boolean') out.auto = p.auto;
+  if (
+    isRecord(p.view) &&
+    isFiniteNumber(p.view.start) &&
+    isFiniteNumber(p.view.end)
+  ) {
+    out.view = { start: p.view.start, end: p.view.end };
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function sanitizeNode(n: PersistedNode): PersistedNode {
+  const plot = sanitizePlot(n.data.plot);
+  if (!plot) {
+    const { plot: _dropped, ...rest } = n.data;
+    return { ...n, data: rest };
+  }
+  return { ...n, data: { ...n.data, plot } };
+}
+
 export function parseDoc(raw: string | null): PersistedDoc | null {
   if (raw === null) return null;
   let doc: unknown;
@@ -64,7 +97,7 @@ export function parseDoc(raw: string | null): PersistedDoc | null {
   return {
     version: 1,
     settings: { sampleRate: doc.settings.sampleRate, duration: doc.settings.duration },
-    nodes: doc.nodes.filter(isValidNode),
+    nodes: doc.nodes.filter(isValidNode).map(sanitizeNode),
     edges: doc.edges.filter(isValidEdge),
   };
 }

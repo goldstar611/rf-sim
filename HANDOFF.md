@@ -9,7 +9,7 @@ When you finish a session, update both files.
 ## State of the project
 
 Stable and verified: `npm run lint` clean, `npm run build` succeeds,
-`npx -y tsx scripts/smoke.ts` passes all 62 checks. Git repo initialized on
+`npx -y tsx scripts/smoke.ts` passes all 66 checks. Git repo initialized on
 branch `master` with root commit `ac6670f` (initial import of all sources;
 `dist/` and `node_modules/` are gitignored). `dist/` in the tree is current
 (contains the frequency-domain blocks, toolbar dropdowns, FrequencyPlot zoom,
@@ -31,6 +31,33 @@ store.ts, shared by the autosave subscriber and `exportGraph`. Toolbar order:
 Export / Import / Reset. Smoke: +8 round-trip checks (rich doc with boolean/
 string params and a node name → `JSON.stringify(doc, null, 2)` → `parseDoc`
 → all fields preserved, `maxIdCounter` correct); total 62 checks.
+
+## Session: plot view persistence
+
+User bug report: Time/Freq Graph view state (autoscale toggle + pan/zoom
+window) reset on reload. Root cause: `auto`/`view` were local `useState`
+inside `TimePlot.tsx`/`FrequencyPlot.tsx`, never reaching the store or doc.
+
+Fix — the plots are now fully controlled by per-node data:
+- `persistence.ts`: new optional `PersistedPlot { auto?: boolean; view?:
+  { start, end } | null }` on `PersistedNode.data.plot`; `parseDoc`
+  sanitizes per node via `sanitizeNode`/`sanitizePlot` (malformed `plot`
+  values are silently dropped, the node is kept). Generic `{start, end}`
+  keys serve both plot types (seconds for time, Hz for freq).
+- `store.ts`: `BlockNodeData.plot?` + `setPlotState(nodeId, plot)` action
+  (updates node data only, **no re-evaluation** — like `setName`); included
+  in `nodesToDoc`/`docToNodes`. Store subscriber debounce persists it for
+  free.
+- `BlockNode.tsx` passes `data.plot` + `setPlotState` into both plots.
+- `TimePlot.tsx`/`FrequencyPlot.tsx`: `state`/`onChange` props replace the
+  autoscale/view `useState`s; autoscale button, wheel zoom, and drag pan all
+  emit `onChange({ auto, view })`. `panning` stays local (transient cursor
+  feedback, not persistable). Wheel effect deps now include `view`/`onChange`
+  (was functional-setView; stale-closure risk otherwise).
+- No version bump: absent `plot` → autoscale on, matching old behavior.
+- Smoke: +4 `parseDoc` checks (valid plot kept, view-less plot kept,
+  malformed view/object dropped); 66 checks total. Old local state shape
+  `{x0,x1}`/`{f0,f1}` renamed to `{start,end}`.
 
 ## Session: AM normalization checkbox
 
@@ -287,7 +314,7 @@ the old `initial*` consts). Toolbar gained a **Reset** button (with a
 ```bash
 npm run lint                 # oxlint, must be clean (no comments in code)
 npm run build                # tsc -b && vite build
-npx -y tsx scripts/smoke.ts  # 62 checks must pass
+npx -y tsx scripts/smoke.ts  # 66 checks must pass
 ```
 
 After adding/changing a block or engine behavior: update `AGENTS.md` in the

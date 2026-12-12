@@ -224,6 +224,13 @@ duration = 20 ms (N = 2000 samples).
   the graph as pretty-printed JSON (`rf-sim-graph.json`); Import reads a file,
   validates with `parseDoc`, and `loadGraph` swaps in the graph (counter
   restored via `maxIdCounter`); toasts report success or failure reason.
+  Per-node **plot view state** (`auto` + `view {start, end}` — time plots in
+  seconds, freq plots in Hz) persists the same way: it lives in
+  `BlockNodeData.plot` / `PersistedNode.data.plot`, set via the `setPlotState`
+  action (no re-evaluation), and `TimePlot`/`FrequencyPlot` are fully
+  controlled by it (no local autoscale/zoom state). `parseDoc` sanitizes
+  `plot` per node and silently drops malformed values (old docs without
+  `plot` load as autoscale-on, so no version bump was needed).
 - Deleting nodes works with **Delete or Backspace** (`deleteKeyCode={['Delete', 'Backspace']}`
   in App.tsx, covering mac/Windows/Linux keyboard layouts).
 - Do not add dependencies without checking `package.json` first; the runtime

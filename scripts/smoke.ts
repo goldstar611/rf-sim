@@ -339,6 +339,46 @@ const mixed = parseDoc(mixedRaw);
 check('parseDoc drops malformed nodes', mixed?.nodes.length === 1 && mixed?.nodes[0].id === 'good-1');
 check('parseDoc drops malformed edges', mixed?.edges.length === 1 && mixed?.edges[0].id === 'e-1');
 
+const plotRaw = JSON.stringify({
+  version: 1,
+  settings: { sampleRate: 100000, duration: 0.02 },
+  nodes: [
+    {
+      id: 'timeGraph-1',
+      position: { x: 0, y: 0 },
+      data: { blockType: 'timeGraph', params: {}, plot: { auto: false, view: { start: 0.002, end: 0.008 } } },
+    },
+    {
+      id: 'freqGraph-2',
+      position: { x: 10, y: 20 },
+      data: { blockType: 'freqGraph', params: {}, plot: { auto: true, view: null } },
+    },
+    {
+      id: 'timeGraph-3',
+      position: { x: 20, y: 40 },
+      data: { blockType: 'timeGraph', params: {}, plot: { auto: false, view: { start: 'x', end: 1 } } },
+    },
+    {
+      id: 'timeGraph-4',
+      position: { x: 30, y: 60 },
+      data: { blockType: 'timeGraph', params: {}, plot: 'not-a-record' },
+    },
+  ],
+  edges: [],
+});
+const plotted = parseDoc(plotRaw);
+const plotNode = (id: string) => plotted?.nodes.find((n) => n.id === id)?.data.plot;
+check('parseDoc keeps a valid plot state', (() => {
+  const p = plotNode('timeGraph-1');
+  return p?.auto === false && p.view?.start === 0.002 && p.view?.end === 0.008;
+})());
+check('parseDoc keeps plot without view', plotNode('freqGraph-2')?.auto === true);
+check('parseDoc drops a malformed plot view', (() => {
+  const p = plotNode('timeGraph-3');
+  return p?.auto === false && p.view === undefined;
+})());
+check('parseDoc drops a malformed plot object', plotNode('timeGraph-4') === undefined);
+
 console.log('export/import round-trip:');
 const exportDoc = {
   version: 1,

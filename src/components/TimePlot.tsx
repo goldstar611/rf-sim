@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Signal } from '../engine/types';
+import type { PersistedPlot } from '../state/persistence';
 
 interface TimePlotProps {
   signal?: Signal;
   width: number;
   height: number;
+  state?: PersistedPlot;
+  onChange: (state: PersistedPlot) => void;
 }
 
 const MARGIN = { left: 46, right: 12, top: 12, bottom: 26 };
@@ -17,10 +20,10 @@ function fmtTick(v: number): string {
   return v.toExponential(1);
 }
 
-export function TimePlot({ signal, width, height }: TimePlotProps) {
+export function TimePlot({ signal, width, height, state, onChange }: TimePlotProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [auto, setAuto] = useState(true);
-  const [view, setView] = useState<{ x0: number; x1: number } | null>(null);
+  const auto = state?.auto ?? true;
+  const view = state?.view ?? null;
   const [panning, setPanning] = useState(false);
   const drag = useRef<{ startX: number; x0: number; x1: number } | null>(null);
 
@@ -53,8 +56,8 @@ export function TimePlot({ signal, width, height }: TimePlotProps) {
 
     const sr = signal.sampleRate;
     const dur = signal.duration;
-    const x0 = auto || !view ? 0 : view.x0;
-    const x1 = auto || !view ? dur : view.x1;
+    const x0 = auto || !view ? 0 : view.start;
+    const x1 = auto || !view ? dur : view.end;
 
     const n = signal.samples.length;
     const i0 = Math.max(0, Math.floor(x0 * sr));
@@ -168,19 +171,17 @@ export function TimePlot({ signal, width, height }: TimePlotProps) {
       const rect = canvas.getBoundingClientRect();
       const fx = Math.min(1, Math.max(0, (e.clientX - rect.left - MARGIN.left) / pw));
       const factor = e.deltaY > 0 ? 1.25 : 1 / 1.25;
-      setView((v) => {
-        const cur = v ?? { x0: 0, x1: signal.duration };
-        const span = cur.x1 - cur.x0;
-        const dur = signal.duration;
-        const newSpan = Math.min(dur, Math.max(dur / 500, span * factor));
-        const anchor = cur.x0 + fx * span;
-        const nx0 = Math.min(Math.max(0, anchor - fx * newSpan), dur - newSpan);
-        return { x0: nx0, x1: nx0 + newSpan };
-      });
+      const cur = view ?? { start: 0, end: signal.duration };
+      const span = cur.end - cur.start;
+      const dur = signal.duration;
+      const newSpan = Math.min(dur, Math.max(dur / 500, span * factor));
+      const anchor = cur.start + fx * span;
+      const nx0 = Math.min(Math.max(0, anchor - fx * newSpan), dur - newSpan);
+      onChange({ auto: false, view: { start: nx0, end: nx0 + newSpan } });
     };
     canvas.addEventListener('wheel', onWheel, { passive: false });
     return () => canvas.removeEventListener('wheel', onWheel);
-  }, [auto, signal, pw]);
+  }, [auto, signal, pw, view, onChange]);
 
   return (
     <div className="plot-wrap">
@@ -191,8 +192,8 @@ export function TimePlot({ signal, width, height }: TimePlotProps) {
         onPointerDown={(e) => {
           if (auto || !signal) return;
           e.currentTarget.setPointerCapture(e.pointerId);
-          const cur = view ?? { x0: 0, x1: signal.duration };
-          drag.current = { startX: e.clientX, x0: cur.x0, x1: cur.x1 };
+          const cur = view ?? { start: 0, end: signal.duration };
+          drag.current = { startX: e.clientX, x0: cur.start, x1: cur.end };
           setPanning(true);
         }}
         onPointerMove={(e) => {
@@ -202,7 +203,7 @@ export function TimePlot({ signal, width, height }: TimePlotProps) {
           const dur = signal.duration;
           const dt = (-(e.clientX - d.startX) / pw) * span;
           const nx0 = Math.min(Math.max(0, d.x0 + dt), dur - span);
-          setView({ x0: nx0, x1: nx0 + span });
+          onChange({ auto: false, view: { start: nx0, end: nx0 + span } });
         }}
         onPointerUp={() => {
           drag.current = null;
@@ -211,7 +212,7 @@ export function TimePlot({ signal, width, height }: TimePlotProps) {
       />
       <button
         className={`autoscale-btn nodrag ${auto ? 'on' : ''}`}
-        onClick={() => setAuto((a) => !a)}
+        onClick={() => onChange({ auto: !auto, view })}
         title="Toggle automatic axis scaling"
       >
         autoscale

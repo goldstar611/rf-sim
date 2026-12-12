@@ -51,6 +51,7 @@ function Port({ nodeId, portKey, handleType, domain, top, connectable }: PortPro
 export function BlockNode({ id, data, selected }: NodeProps<BlockFlowNode>) {
   const setParam = useRFStore((s) => s.setParam);
   const setName = useRFStore((s) => s.setName);
+  const setPlotState = useRFStore((s) => s.setPlotState);
   const input = useRFStore((s) => s.inputs[id]);
   const error = useRFStore((s) => s.errors[id]);
   const edges = useRFStore((s) => s.edges);
@@ -123,12 +124,20 @@ export function BlockNode({ id, data, selected }: NodeProps<BlockFlowNode>) {
 
       <div className="block-body">
         {isTimeGraph ? (
-          <TimePlot signal={asTime(input?.signal)} width={GRAPH_PLOT_W} height={GRAPH_PLOT_H} />
+          <TimePlot
+            signal={asTime(input?.signal)}
+            width={GRAPH_PLOT_W}
+            height={GRAPH_PLOT_H}
+            state={data.plot}
+            onChange={(plot) => setPlotState(id, plot)}
+          />
         ) : isFreqGraph ? (
           <FrequencyPlot
             spectrum={asSpectrum(input?.spectrum)}
             width={GRAPH_PLOT_W}
             height={GRAPH_PLOT_H}
+            state={data.plot}
+            onChange={(plot) => setPlotState(id, plot)}
           />
         ) : (
           <ParamControls

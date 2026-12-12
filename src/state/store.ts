@@ -13,12 +13,13 @@ import { defaultParams, getBlock } from '../engine/registry';
 import type { EdgeSignal, EngineEdge, EngineNode, ParamValue, SignalDomain } from '../engine/types';
 import '../engine/blocks';
 import { clearDoc, maxIdCounter, readDoc, writeDoc } from './persistence';
-import type { PersistedDoc, PersistedEdge, PersistedNode } from './persistence';
+import type { PersistedDoc, PersistedEdge, PersistedNode, PersistedPlot } from './persistence';
 
 export interface BlockNodeData extends Record<string, unknown> {
   blockType: string;
   name?: string;
   params: Record<string, ParamValue>;
+  plot?: PersistedPlot;
 }
 
 export type BlockFlowNode = Node<BlockNodeData, 'block'>;
@@ -69,6 +70,7 @@ interface RFStore {
   addNode: (type: string, position: { x: number; y: number }) => void;
   setParam: (nodeId: string, key: string, value: ParamValue) => void;
   setName: (nodeId: string, name: string) => void;
+  setPlotState: (nodeId: string, plot: PersistedPlot) => void;
   setSettings: (patch: Partial<Settings>) => void;
   resetGraph: () => void;
   exportGraph: () => void;
@@ -108,7 +110,12 @@ function nodesToDoc(nodes: BlockFlowNode[]): PersistedNode[] {
   return nodes.map((n) => ({
     id: n.id,
     position: { x: n.position.x, y: n.position.y },
-    data: { blockType: n.data.blockType, name: n.data.name, params: n.data.params },
+    data: {
+      blockType: n.data.blockType,
+      name: n.data.name,
+      params: n.data.params,
+      plot: n.data.plot,
+    },
   }));
 }
 
@@ -131,7 +138,12 @@ function docToNodes(list: PersistedNode[]): BlockFlowNode[] {
     id: n.id,
     type: 'block',
     position: n.position,
-    data: { blockType: n.data.blockType, name: n.data.name, params: n.data.params },
+    data: {
+      blockType: n.data.blockType,
+      name: n.data.name,
+      params: n.data.params,
+      plot: n.data.plot,
+    },
   }));
 }
 
@@ -332,6 +344,11 @@ export const useRFStore = create<RFStore>((set, get) => ({
 
   setName: (nodeId, name) => {
     const nodes = get().nodes.map((n) => (n.id === nodeId ? { ...n, data: { ...n.data, name } } : n));
+    set({ nodes });
+  },
+
+  setPlotState: (nodeId, plot) => {
+    const nodes = get().nodes.map((n) => (n.id === nodeId ? { ...n, data: { ...n.data, plot } } : n));
     set({ nodes });
   },
 
