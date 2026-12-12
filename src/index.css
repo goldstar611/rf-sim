@@ -312,20 +312,28 @@ body {
   font-size: 11px;
 }
 
+.port-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 26px;
+}
+
 .port-label {
-  position: absolute;
   font-size: 9px;
   color: var(--muted);
   pointer-events: none;
   white-space: nowrap;
+  position: static;
 }
 
 .port-label-in {
-  left: 10px;
+  margin-left: 10px;
 }
 
 .port-label-out {
-  right: 10px;
+  margin-left: auto;
+  margin-right: 10px;
 }
 
 /* ---------- params ---------- */

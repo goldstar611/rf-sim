@@ -1,4 +1,3 @@
-import { Fragment } from 'react';
 import { Handle, Position, useConnection, type NodeProps } from '@xyflow/react';
 import { getBlock } from '../engine/registry';
 import { isSpectrum, type EdgeSignal, type Signal, type SignalDomain, type Spectrum } from '../engine/types';
@@ -7,8 +6,6 @@ import { FrequencyPlot } from './FrequencyPlot';
 import { ParamControls } from './ParamControls';
 import { TimePlot } from './TimePlot';
 
-const PORT_TOP = 46;
-const PORT_GAP = 26;
 const NODE_WIDTH = 232;
 const GRAPH_WIDTH = 600;
 const GRAPH_PLOT_W = 576;
@@ -27,24 +24,38 @@ interface PortProps {
   portKey: string;
   handleType: 'source' | 'target';
   domain: SignalDomain;
-  top: number;
+  label: string;
+  showLabel: boolean;
   connectable?: boolean;
 }
 
-function Port({ nodeId, portKey, handleType, domain, top, connectable }: PortProps) {
+function Port({ nodeId, portKey, handleType, domain, label, showLabel, connectable }: PortProps) {
   const hoverValid = useConnection((c) =>
     c.inProgress && c.toHandle?.nodeId === nodeId && c.toHandle?.id === portKey ? c.isValid : null,
   );
   const hoverClass = hoverValid === true ? ' port-valid' : hoverValid === false ? ' port-invalid' : '';
+  const side = handleType === 'source' ? 'out' : 'in';
   return (
-    <Handle
-      type={handleType}
-      position={handleType === 'source' ? Position.Right : Position.Left}
-      id={portKey}
-      style={{ top }}
-      isConnectable={connectable}
-      className={`port-${domain}${hoverClass}`}
-    />
+    <>
+      {handleType === 'target' && (
+        <Handle
+          type="target"
+          position={Position.Left}
+          id={portKey}
+          isConnectable={connectable}
+          className={`port-${domain}${hoverClass}`}
+        />
+      )}
+      {showLabel && <span className={`port-label port-label-${side}`}>{label}</span>}
+      {handleType === 'source' && (
+        <Handle
+          type="source"
+          position={Position.Right}
+          id={portKey}
+          className={`port-${domain}${hoverClass}`}
+        />
+      )}
+    </>
   );
 }
 
@@ -70,46 +81,13 @@ export function BlockNode({ id, data, selected }: NodeProps<BlockFlowNode>) {
   const width = isGraph ? GRAPH_WIDTH : NODE_WIDTH;
   const inLabelled = def.inputs.length > 1;
   const outLabelled = def.outputs.length > 1;
+  const rowCount = Math.max(def.inputs.length, def.outputs.length);
 
   return (
     <div
       className={`block-node cat-${def.category}${selected ? ' selected' : ''}${isWireSource ? ' wire-source' : ''}`}
       style={{ width }}
     >
-      {def.inputs.map((p, i) => {
-        const top = PORT_TOP + i * PORT_GAP;
-        return (
-          <Fragment key={p.key}>
-            <Port
-              nodeId={id}
-              portKey={p.key}
-              handleType="target"
-              domain={p.domain}
-              top={top}
-              connectable={!isWired(p.key)}
-            />
-            {inLabelled && (
-              <span className="port-label port-label-in" style={{ top: top - 6 }}>
-                {p.label}
-              </span>
-            )}
-          </Fragment>
-        );
-      })}
-      {def.outputs.map((p, i) => {
-        const top = PORT_TOP + i * PORT_GAP;
-        return (
-          <Fragment key={p.key}>
-            <Port nodeId={id} portKey={p.key} handleType="source" domain={p.domain} top={top} />
-            {outLabelled && (
-              <span className="port-label port-label-out" style={{ top: top - 6 }}>
-                {p.label}
-              </span>
-            )}
-          </Fragment>
-        );
-      })}
-
       <div className="block-header">
         <input
           className="block-name nodrag"
@@ -120,6 +98,36 @@ export function BlockNode({ id, data, selected }: NodeProps<BlockFlowNode>) {
         />
         <span className="block-cat">{def.category}</span>
       </div>
+
+      {Array.from({ length: rowCount }, (_, i) => {
+        const inP = def.inputs[i];
+        const outP = def.outputs[i];
+        return (
+          <div className="port-row" key={`row-${i}`}>
+            {inP && (
+              <Port
+                nodeId={id}
+                portKey={inP.key}
+                handleType="target"
+                domain={inP.domain}
+                label={inP.label}
+                showLabel={inLabelled}
+                connectable={!isWired(inP.key)}
+              />
+            )}
+            {outP && (
+              <Port
+                nodeId={id}
+                portKey={outP.key}
+                handleType="source"
+                domain={outP.domain}
+                label={outP.label}
+                showLabel={outLabelled}
+              />
+            )}
+          </div>
+        );
+      })}
 
       <div className="block-body">
         {isTimeGraph ? (

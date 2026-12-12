@@ -15,6 +15,35 @@ branch `master` with root commit `ac6670f` (initial import of all sources;
 (contains the frequency-domain blocks, toolbar dropdowns, FrequencyPlot zoom,
 and localStorage autosave).
 
+## Session: flow-based port layout (worktree `../web-rf-sim-ports`, branch `ports-flow-layout`)
+
+Replaced the hard-coded `PORT_TOP = 46` / `PORT_GAP = 26` handle offsets in
+`BlockNode.tsx` with normal-flow port rows. Motivation: parameterless blocks
+(`resampler`) rendered ~30 px tall, putting their handles below the node edge;
+the magic offsets were also coupled to `.block-header`/`.block-body` CSS.
+
+- `BlockNode.tsx`: no `Fragment` import, no inline `style={{ top }}` on
+  handles. Renders `max(inputs, outputs)` `.port-row` divs **between**
+  `.block-header` and `.block-body`; row `i` holds input `i` (left) and output
+  `i` (right). `Port` renders its own `Handle` + optional label (labels now
+  inline in the row, `.port-label-in` / `.port-label-out` via flex auto
+  margins). Row alignment across sides is by construction; node height is
+  always tall enough for the outermost port — the resampler clipping bug is
+  structurally impossible now.
+- `index.css`: `.port-row` = `position: relative; display: flex; height:
+  26px` (replaces `PORT_GAP`; handles are absolutely positioned by xyflow's
+  default CSS and center on the row's edges). `.port-label` is `position:
+  static` now, margins instead of `left`/`right`.
+- First port row center lands at ~44 px (was 46 px) — near-identical look.
+  Multi-input nodes (AM modulator) are ~26 px taller: port rows reserve real
+  space instead of overlaying the knob row.
+- Verified in the worktree: lint, `tsc -b`, and smoke all pass. Worktree has
+  a symlinked `node_modules -> ../web-rf-sim/node_modules` (gitignored).
+- Not yet verified visually in a browser — run `npm run dev` in the worktree
+  and check: handle dots on node edges, drag-connect + wire tool (`w`),
+  valid/invalid hover rings, port labels on the AM modulator, and that edges
+  anchor to the moved dots.
+
 ## Session: AM normalization checkbox
 
 User noticed the message amplitude knob had no effect on the AM waveform —
