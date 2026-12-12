@@ -340,13 +340,31 @@ impairments work on the current real-signal engine.
   the graph as pretty-printed JSON (`rf-sim-graph.json`); Import reads a file,
   validates with `parseDoc`, and `loadGraph` swaps in the graph (counter
   restored via `maxIdCounter`); toasts report success or failure reason.
-  Per-node **plot view state** (`auto` + `view {start, end}` — time plots in
-  seconds, freq plots in Hz) persists the same way: it lives in
+  Per-node **plot view state** (`auto`, `panY`, `view {start, end, yMin?, yMax?}`
+  — time plots in seconds, freq plots in Hz, y-range in V / dB) persists
+  the same way: it lives in
   `BlockNodeData.plot` / `PersistedNode.data.plot`, set via the `setPlotState`
   action (no re-evaluation), and `TimePlot`/`FrequencyPlot` are fully
-  controlled by it (no local autoscale/zoom state). `parseDoc` sanitizes
-  `plot` per node and silently drops malformed values (old docs without
-  `plot` load as autoscale-on, so no version bump was needed). The canvas
+  controlled by it (no local autoscale/zoom state). **Y freeze:** while
+  `auto` is on, Y autoscales to the visible window; disabling autoscale
+  (or the first pan/shift+wheel interaction in manual mode) captures the
+  currently computed Y range into `view.yMin`/`view.yMax` and freezes it —
+  pan/wheel then control X only, and a shrunk signal (e.g. after a
+  lowpass) stays visibly smaller instead of rescaling to full height.
+  Shift+wheel zooms Y around the cursor (read `deltaY` with a `deltaX`
+  fallback — browsers rewrite Shift+wheel into horizontal scroll, so
+  `deltaY` alone is 0 and the zoom would only work one way). **Pan Y:**
+  a second button (shown only in manual mode) toggles `panY`, which makes
+  drag pan both axes — vertical drag moves the frozen Y window freely, so
+  signals with large DC offsets can be centered by hand; the cursor
+  becomes `move` while active. Re-enabling autoscale clears the
+  stored manual window entirely (`view: null`, and `panY` with it), so
+  the button also doubles
+  as an escape hatch from a bad zoom — the next disable re-captures a
+  fresh Y range from the full span. `parseDoc` sanitizes `plot` per
+  node (drops inverted/non-finite Y pairs) and silently drops malformed
+  values (old docs without `plot` or `yMin`/`yMax` load as before, so no
+  version bump was needed). The canvas
   **viewport** (`{x, y, zoom}`) persists the same way as an optional
   doc-level field: `setViewport` stores it (via `onMoveEnd` in App.tsx), and
   on load the ReactFlow gets it as `defaultViewport` with `fitView` disabled;

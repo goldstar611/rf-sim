@@ -6,6 +6,28 @@ invariants, block registry, conventions). This file only records what an
 agent would otherwise have to re-discover by reading every source file.
 When you finish a session, update both files.
 
+## Session: frozen Y axis in manual plot mode
+
+- **Y autoscale now freezes when autoscale is off** (both `TimePlot` and
+  `FrequencyPlot`): previously Y was recomputed from the visible window
+  every draw even in manual mode, so a filtered signal always filled the
+  frame and only the axis legend changed. Now `view` carries optional
+  `yMin`/`yMax` (V or dB): the autoscale toggle captures the current
+  computed Y range when switching to manual; pan/first wheel also capture
+  if not yet frozen; shift+wheel zooms Y around the cursor (deltaY with
+  deltaX fallback — browsers rewrite Shift+wheel to horizontal scroll).
+- **Free Y panning**: a `pan y` button (manual mode only, next to
+  `autoscale`, both inside a shared `.plot-btns` container) toggles
+  `panY`, which turns drag into a free 2D pan — vertical drag moves the
+  frozen Y window, cursor becomes `move`. Fix for inspecting signals with
+  large DC offsets after an LPF. Re-enabling autoscale clears the manual
+  window AND `panY` (`view: null`).
+- `PersistedPlot` extended with `panY?` and `view.yMin?`/`view.yMax?`;
+  `sanitizePlot` keeps booleans and drops inverted/non-finite Y pairs
+  (old docs unaffected, no version bump).
+- Smoke +3 checks (round-trip of frozen Y, inverted pair dropped,
+  non-finite pair dropped); **133 checks total**.
+
 ## Session: lowpass filter block (filter category)
 
 - **First `filter`-category block: `lowpassFilter`** (chord `f l`, red
@@ -545,7 +567,7 @@ the old `initial*` consts). Toolbar gained a **Reset** button (with a
 ```bash
 npm run lint                 # oxlint, must be clean (no comments in code)
 npm run build                # tsc -b && vite build
-npx -y tsx scripts/smoke.ts  # 130 checks must pass
+npx -y tsx scripts/smoke.ts  # 133 checks must pass
 ```
 
 After adding/changing a block or engine behavior: update `AGENTS.md` in the

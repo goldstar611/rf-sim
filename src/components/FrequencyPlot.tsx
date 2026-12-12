@@ -21,12 +21,53 @@ function fmtFreq(v: number): string {
   return v.toFixed(0);
 }
 
+function dbRangeOf(spectrum: Spectrum, f0: number, f1: number): { yMin: number; yMax: number } {
+  const n = spectrum.fftSize;
+  const sr = spectrum.sampleRate;
+  const lastBin = n >> 1;
+  const binWidth = sr / n;
+  const k0 = Math.max(0, Math.floor(f0 / binWidth));
+  const k1 = Math.min(lastBin, Math.ceil(f1 / binWidth));
+  const db = new Float32Array(lastBin + 1);
+  for (let k = 0; k <= lastBin; k++) {
+    const re = spectrum.bins[k * 2];
+    const im = spectrum.bins[k * 2 + 1];
+    const mag = Math.sqrt(re * re + im * im) / n;
+    db[k] = mag > 0 ? 20 * Math.log10(mag) : -300;
+  }
+  let dMin = Infinity;
+  let dMax = -Infinity;
+  for (let k = k0; k <= k1; k++) {
+    if (db[k] < dMin) dMin = db[k];
+    if (db[k] > dMax) dMax = db[k];
+  }
+  if (!Number.isFinite(dMin) || !Number.isFinite(dMax)) {
+    dMin = -100;
+    dMax = 0;
+  }
+  let yMax = dMax;
+  let yMin = Math.max(dMin, dMax - MAX_SPAN_DB);
+  if (yMax - yMin < 1e-6) {
+    yMin -= 3;
+    yMax += 3;
+  }
+  const pad = (yMax - yMin) * 0.12;
+  return { yMin: yMin - pad, yMax: yMax + pad };
+}
+
+function frozenY(view: PersistedPlot['view']): { yMin?: number; yMax?: number } {
+  return view && typeof view.yMin === 'number' && typeof view.yMax === 'number' && view.yMax > view.yMin
+    ? { yMin: view.yMin, yMax: view.yMax }
+    : {};
+}
+
 export function FrequencyPlot({ spectrum, width, height, state, onChange }: FrequencyPlotProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const auto = state?.auto ?? true;
   const view = state?.view ?? null;
+  const panY = state?.panY ?? false;
   const [panning, setPanning] = useState(false);
-  const drag = useRef<{ startX: number; f0: number; f1: number } | null>(null);
+  const drag = useRef<{ startX: number; startY: number; f0: number; f1: number; yMin: number; yMax: number } | null>(null);
 
   const pw = width - MARGIN.left - MARGIN.right;
   const ph = height - MARGIN.top - MARGIN.bottom;
@@ -76,26 +117,15 @@ export function FrequencyPlot({ spectrum, width, height, state, onChange }: Freq
     const k0 = Math.max(0, Math.floor(f0 / binWidth));
     const k1 = Math.min(lastBin, Math.ceil(f1 / binWidth));
 
-    let dMin = Infinity;
-    let dMax = -Infinity;
-    for (let k = k0; k <= k1; k++) {
-      if (db[k] < dMin) dMin = db[k];
-      if (db[k] > dMax) dMax = db[k];
+    let yMin: number;
+    let yMax: number;
+    const stored = frozenY(view);
+    if (!auto && stored.yMin !== undefined && stored.yMax !== undefined) {
+      yMin = stored.yMin;
+      yMax = stored.yMax;
+    } else {
+      ({ yMin, yMax } = dbRangeOf(spectrum, f0, f1));
     }
-    if (!Number.isFinite(dMin) || !Number.isFinite(dMax)) {
-      dMin = -100;
-      dMax = 0;
-    }
-
-    let yMax = dMax;
-    let yMin = Math.max(dMin, dMax - MAX_SPAN_DB);
-    if (yMax - yMin < 1e-6) {
-      yMin -= 3;
-      yMax += 3;
-    }
-    const pad = (yMax - yMin) * 0.12;
-    yMin -= pad;
-    yMax += pad;
 
     const tx = (f: number) => MARGIN.left + ((f - f0) / (f1 - f0)) * pw;
     const ty = (v: number) => MARGIN.top + ((yMax - v) / (yMax - yMin)) * ph;
@@ -162,31 +192,59 @@ export function FrequencyPlot({ spectrum, width, height, state, onChange }: Freq
       e.preventDefault();
       if (auto || !spectrum) return;
       const rect = canvas.getBoundingClientRect();
-      const fx = Math.min(1, Math.max(0, (e.clientX - rect.left - MARGIN.left) / pw));
-      const factor = e.deltaY > 0 ? 1.25 : 1 / 1.25;
       const nyq = spectrum.sampleRate / 2;
       const cur = view ?? { start: 0, end: nyq };
+      if (e.shiftKey) {
+        const dy = e.deltaY !== 0 ? e.deltaY : e.deltaX;
+        if (dy === 0) return;
+        const stored = frozenY(view);
+        const yr =
+          stored.yMin !== undefined && stored.yMax !== undefined
+            ? { yMin: stored.yMin, yMax: stored.yMax }
+            : dbRangeOf(spectrum, cur.start, cur.end);
+        const span = yr.yMax - yr.yMin;
+        const newSpan = Math.min(Math.max(span * (dy > 0 ? 1.25 : 1 / 1.25), 1e-6), 1e9);
+        const fy = Math.min(1, Math.max(0, (e.clientY - rect.top - MARGIN.top) / ph));
+        const vm = yr.yMax - fy * span;
+        const nyMax = vm + fy * newSpan;
+        onChange({ auto: false, panY, view: { start: cur.start, end: cur.end, yMin: nyMax - newSpan, yMax: nyMax } });
+        return;
+      }
+      const factor = e.deltaY > 0 ? 1.25 : 1 / 1.25;
+      const fx = Math.min(1, Math.max(0, (e.clientX - rect.left - MARGIN.left) / pw));
       const span = cur.end - cur.start;
       const newSpan = Math.min(nyq, Math.max(nyq / 500, span * factor));
       const anchor = cur.start + fx * span;
       const nf0 = Math.min(Math.max(0, anchor - fx * newSpan), nyq - newSpan);
-      onChange({ auto: false, view: { start: nf0, end: nf0 + newSpan } });
+      onChange({ auto: false, panY, view: { start: nf0, end: nf0 + newSpan, ...frozenY(view) } });
     };
     canvas.addEventListener('wheel', onWheel, { passive: false });
     return () => canvas.removeEventListener('wheel', onWheel);
-  }, [auto, spectrum, pw, view, onChange]);
+  }, [auto, panY, spectrum, pw, ph, view, onChange]);
 
   return (
     <div className="plot-wrap">
       <canvas
         ref={canvasRef}
         className="plot-canvas nodrag nowheel"
-        style={{ width, height, cursor: auto ? 'default' : panning ? 'grabbing' : 'grab' }}
+        style={{ width, height, cursor: auto ? 'default' : panning ? 'grabbing' : panY ? 'move' : 'grab' }}
         onPointerDown={(e) => {
           if (auto || !spectrum) return;
           e.currentTarget.setPointerCapture(e.pointerId);
           const cur = view ?? { start: 0, end: nyquist };
-          drag.current = { startX: e.clientX, f0: cur.start, f1: cur.end };
+          const stored = frozenY(view);
+          const y =
+            stored.yMin !== undefined && stored.yMax !== undefined
+              ? { yMin: stored.yMin, yMax: stored.yMax }
+              : dbRangeOf(spectrum, cur.start, cur.end);
+          drag.current = {
+            startX: e.clientX,
+            startY: e.clientY,
+            f0: cur.start,
+            f1: cur.end,
+            yMin: y.yMin,
+            yMax: y.yMax,
+          };
           setPanning(true);
         }}
         onPointerMove={(e) => {
@@ -195,21 +253,47 @@ export function FrequencyPlot({ spectrum, width, height, state, onChange }: Freq
           const span = d.f1 - d.f0;
           const df = (-(e.clientX - d.startX) / pw) * span;
           const nf0 = Math.min(Math.max(0, d.f0 + df), nyquist - span);
-          onChange({ auto: false, view: { start: nf0, end: nf0 + span } });
+          let nyMin = d.yMin;
+          let nyMax = d.yMax;
+          if (panY) {
+            const dy = ((e.clientY - d.startY) / ph) * (d.yMax - d.yMin);
+            nyMin = d.yMin + dy;
+            nyMax = d.yMax + dy;
+          }
+          onChange({ auto: false, panY, view: { start: nf0, end: nf0 + span, yMin: nyMin, yMax: nyMax } });
         }}
         onPointerUp={() => {
           drag.current = null;
           setPanning(false);
         }}
       />
-      <button
-        className={`autoscale-btn nodrag ${auto ? 'on' : ''}`}
-        onClick={() => onChange({ auto: !auto, view })}
-        title="Toggle automatic axis scaling"
-      >
-        autoscale
-      </button>
-      {!auto && <span className="plot-hint">drag: pan · wheel: zoom</span>}
+      <div className="plot-btns">
+        <button
+          className={`autoscale-btn nodrag ${auto ? 'on' : ''}`}
+          onClick={() => {
+            if (auto && spectrum && spectrum.bins.length > 0) {
+              const cur = view ?? { start: 0, end: spectrum.sampleRate / 2 };
+              const { yMin, yMax } = dbRangeOf(spectrum, cur.start, cur.end);
+              onChange({ auto: false, view: { start: cur.start, end: cur.end, yMin, yMax } });
+            } else {
+              onChange({ auto: !auto, view: null });
+            }
+          }}
+          title="Toggle automatic axis scaling"
+        >
+          autoscale
+        </button>
+        {!auto && (
+          <button
+            className={`autoscale-btn nodrag ${panY ? 'on' : ''}`}
+            onClick={() => onChange({ auto: false, panY: !panY, view })}
+            title="Drag pans the signal freely in both axes"
+          >
+            pan y
+          </button>
+        )}
+      </div>
+      {!auto && <span className="plot-hint">drag: pan · wheel: zoom · shift+wheel: Y zoom</span>}
     </div>
   );
 }

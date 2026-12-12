@@ -20,12 +20,44 @@ function fmtTick(v: number): string {
   return v.toExponential(1);
 }
 
+function yRangeOf(signal: Signal, x0: number, x1: number): { yMin: number; yMax: number } {
+  const sr = signal.sampleRate;
+  const n = signal.samples.length;
+  const i0 = Math.max(0, Math.floor(x0 * sr));
+  const i1 = Math.min(n - 1, Math.ceil(x1 * sr));
+  let yMin = Infinity;
+  let yMax = -Infinity;
+  const statStride = Math.max(1, Math.floor((i1 - i0) / 2000));
+  for (let i = i0; i <= i1; i += statStride) {
+    const v = signal.samples[i];
+    if (v < yMin) yMin = v;
+    if (v > yMax) yMax = v;
+  }
+  if (!Number.isFinite(yMin) || !Number.isFinite(yMax)) {
+    yMin = -1;
+    yMax = 1;
+  }
+  if (yMax - yMin < 1e-9) {
+    yMin -= 1;
+    yMax += 1;
+  }
+  const pad = (yMax - yMin) * 0.12;
+  return { yMin: yMin - pad, yMax: yMax + pad };
+}
+
+function frozenY(view: PersistedPlot['view']): { yMin?: number; yMax?: number } {
+  return view && typeof view.yMin === 'number' && typeof view.yMax === 'number' && view.yMax > view.yMin
+    ? { yMin: view.yMin, yMax: view.yMax }
+    : {};
+}
+
 export function TimePlot({ signal, width, height, state, onChange }: TimePlotProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const auto = state?.auto ?? true;
   const view = state?.view ?? null;
+  const panY = state?.panY ?? false;
   const [panning, setPanning] = useState(false);
-  const drag = useRef<{ startX: number; x0: number; x1: number } | null>(null);
+  const drag = useRef<{ startX: number; startY: number; x0: number; x1: number; yMin: number; yMax: number } | null>(null);
 
   const pw = width - MARGIN.left - MARGIN.right;
   const ph = height - MARGIN.top - MARGIN.bottom;
@@ -63,25 +95,15 @@ export function TimePlot({ signal, width, height, state, onChange }: TimePlotPro
     const i0 = Math.max(0, Math.floor(x0 * sr));
     const i1 = Math.min(n - 1, Math.ceil(x1 * sr));
 
-    let yMin = Infinity;
-    let yMax = -Infinity;
-    const statStride = Math.max(1, Math.floor((i1 - i0) / 2000));
-    for (let i = i0; i <= i1; i += statStride) {
-      const v = signal.samples[i];
-      if (v < yMin) yMin = v;
-      if (v > yMax) yMax = v;
+    let yMin: number;
+    let yMax: number;
+    const stored = frozenY(view);
+    if (!auto && stored.yMin !== undefined && stored.yMax !== undefined) {
+      yMin = stored.yMin;
+      yMax = stored.yMax;
+    } else {
+      ({ yMin, yMax } = yRangeOf(signal, x0, x1));
     }
-    if (!Number.isFinite(yMin) || !Number.isFinite(yMax)) {
-      yMin = -1;
-      yMax = 1;
-    }
-    if (yMax - yMin < 1e-9) {
-      yMin -= 1;
-      yMax += 1;
-    }
-    const pad = (yMax - yMin) * 0.12;
-    yMin -= pad;
-    yMax += pad;
 
     const tx = (i: number) => MARGIN.left + ((i / sr - x0) / (x1 - x0)) * pw;
     const ty = (v: number) => MARGIN.top + ((yMax - v) / (yMax - yMin)) * ph;
@@ -169,31 +191,59 @@ export function TimePlot({ signal, width, height, state, onChange }: TimePlotPro
       e.preventDefault();
       if (auto || !signal) return;
       const rect = canvas.getBoundingClientRect();
-      const fx = Math.min(1, Math.max(0, (e.clientX - rect.left - MARGIN.left) / pw));
-      const factor = e.deltaY > 0 ? 1.25 : 1 / 1.25;
-      const cur = view ?? { start: 0, end: signal.duration };
-      const span = cur.end - cur.start;
       const dur = signal.duration;
+      const cur = view ?? { start: 0, end: dur };
+      if (e.shiftKey) {
+        const dy = e.deltaY !== 0 ? e.deltaY : e.deltaX;
+        if (dy === 0) return;
+        const stored = frozenY(view);
+        const yr =
+          stored.yMin !== undefined && stored.yMax !== undefined
+            ? { yMin: stored.yMin, yMax: stored.yMax }
+            : yRangeOf(signal, cur.start, cur.end);
+        const span = yr.yMax - yr.yMin;
+        const newSpan = Math.min(Math.max(span * (dy > 0 ? 1.25 : 1 / 1.25), 1e-6), 1e9);
+        const fy = Math.min(1, Math.max(0, (e.clientY - rect.top - MARGIN.top) / ph));
+        const vm = yr.yMax - fy * span;
+        const nyMax = vm + fy * newSpan;
+        onChange({ auto: false, panY, view: { start: cur.start, end: cur.end, yMin: nyMax - newSpan, yMax: nyMax } });
+        return;
+      }
+      const factor = e.deltaY > 0 ? 1.25 : 1 / 1.25;
+      const fx = Math.min(1, Math.max(0, (e.clientX - rect.left - MARGIN.left) / pw));
+      const span = cur.end - cur.start;
       const newSpan = Math.min(dur, Math.max(dur / 500, span * factor));
       const anchor = cur.start + fx * span;
       const nx0 = Math.min(Math.max(0, anchor - fx * newSpan), dur - newSpan);
-      onChange({ auto: false, view: { start: nx0, end: nx0 + newSpan } });
+      onChange({ auto: false, panY, view: { start: nx0, end: nx0 + newSpan, ...frozenY(view) } });
     };
     canvas.addEventListener('wheel', onWheel, { passive: false });
     return () => canvas.removeEventListener('wheel', onWheel);
-  }, [auto, signal, pw, view, onChange]);
+  }, [auto, panY, signal, pw, ph, view, onChange]);
 
   return (
     <div className="plot-wrap">
       <canvas
         ref={canvasRef}
         className="plot-canvas nodrag nowheel"
-        style={{ width, height, cursor: auto ? 'default' : panning ? 'grabbing' : 'grab' }}
+        style={{ width, height, cursor: auto ? 'default' : panning ? 'grabbing' : panY ? 'move' : 'grab' }}
         onPointerDown={(e) => {
           if (auto || !signal) return;
           e.currentTarget.setPointerCapture(e.pointerId);
           const cur = view ?? { start: 0, end: signal.duration };
-          drag.current = { startX: e.clientX, x0: cur.start, x1: cur.end };
+          const stored = frozenY(view);
+          const y =
+            stored.yMin !== undefined && stored.yMax !== undefined
+              ? { yMin: stored.yMin, yMax: stored.yMax }
+              : yRangeOf(signal, cur.start, cur.end);
+          drag.current = {
+            startX: e.clientX,
+            startY: e.clientY,
+            x0: cur.start,
+            x1: cur.end,
+            yMin: y.yMin,
+            yMax: y.yMax,
+          };
           setPanning(true);
         }}
         onPointerMove={(e) => {
@@ -203,21 +253,47 @@ export function TimePlot({ signal, width, height, state, onChange }: TimePlotPro
           const dur = signal.duration;
           const dt = (-(e.clientX - d.startX) / pw) * span;
           const nx0 = Math.min(Math.max(0, d.x0 + dt), dur - span);
-          onChange({ auto: false, view: { start: nx0, end: nx0 + span } });
+          let nyMin = d.yMin;
+          let nyMax = d.yMax;
+          if (panY) {
+            const dy = ((e.clientY - d.startY) / ph) * (d.yMax - d.yMin);
+            nyMin = d.yMin + dy;
+            nyMax = d.yMax + dy;
+          }
+          onChange({ auto: false, panY, view: { start: nx0, end: nx0 + span, yMin: nyMin, yMax: nyMax } });
         }}
         onPointerUp={() => {
           drag.current = null;
           setPanning(false);
         }}
       />
-      <button
-        className={`autoscale-btn nodrag ${auto ? 'on' : ''}`}
-        onClick={() => onChange({ auto: !auto, view })}
-        title="Toggle automatic axis scaling"
-      >
-        autoscale
-      </button>
-      {!auto && <span className="plot-hint">drag: pan · wheel: zoom</span>}
+      <div className="plot-btns">
+        <button
+          className={`autoscale-btn nodrag ${auto ? 'on' : ''}`}
+          onClick={() => {
+            if (auto && signal && signal.samples.length > 0) {
+              const cur = view ?? { start: 0, end: signal.duration };
+              const { yMin, yMax } = yRangeOf(signal, cur.start, cur.end);
+              onChange({ auto: false, view: { start: cur.start, end: cur.end, yMin, yMax } });
+            } else {
+              onChange({ auto: !auto, view: null });
+            }
+          }}
+          title="Toggle automatic axis scaling"
+        >
+          autoscale
+        </button>
+        {!auto && (
+          <button
+            className={`autoscale-btn nodrag ${panY ? 'on' : ''}`}
+            onClick={() => onChange({ auto: false, panY: !panY, view })}
+            title="Drag pans the signal freely in both axes"
+          >
+            pan y
+          </button>
+        )}
+      </div>
+      {!auto && <span className="plot-hint">drag: pan · wheel: zoom · shift+wheel: Y zoom</span>}
     </div>
   );
 }

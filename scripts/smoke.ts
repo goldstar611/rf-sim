@@ -579,6 +579,49 @@ check('parseDoc drops a malformed plot view', (() => {
 })());
 check('parseDoc drops a malformed plot object', plotNode('timeGraph-4') === undefined);
 
+const yFreezeRaw = JSON.stringify({
+  version: 1,
+  settings: { sampleRate: 100000, duration: 0.02 },
+  nodes: [
+    {
+      id: 'timeGraph-1',
+      position: { x: 0, y: 0 },
+      data: {
+        blockType: 'timeGraph',
+        params: {},
+        plot: { auto: false, panY: true, view: { start: 0, end: 0.02, yMin: -0.5, yMax: 0.75 } },
+      },
+    },
+    {
+      id: 'timeGraph-2',
+      position: { x: 10, y: 20 },
+      data: {
+        blockType: 'timeGraph',
+        params: {},
+        plot: { auto: false, view: { start: 0, end: 0.02, yMin: 0.75, yMax: -0.5 } },
+      },
+    },
+    {
+      id: 'timeGraph-3',
+      position: { x: 20, y: 40 },
+      data: {
+        blockType: 'timeGraph',
+        params: {},
+        plot: { auto: false, view: { start: 0, end: 0.02, yMin: 'x', yMax: 1 } },
+      },
+    },
+  ],
+  edges: [],
+});
+const yFrozen = parseDoc(yFreezeRaw);
+const yPlotNode = (id: string) => yFrozen?.nodes.find((n) => n.id === id)?.data.plot;
+check('parseDoc keeps frozen Y range', (() => {
+  const p = yPlotNode('timeGraph-1');
+  return p?.view?.yMin === -0.5 && p?.view?.yMax === 0.75 && p?.panY === true;
+})());
+check('parseDoc drops inverted Y range', yPlotNode('timeGraph-2')?.view?.yMin === undefined);
+check('parseDoc drops non-finite Y range', yPlotNode('timeGraph-3')?.view?.yMin === undefined);
+
 const vpRaw = JSON.stringify({
   version: 1,
   settings: { sampleRate: 100000, duration: 0.02 },

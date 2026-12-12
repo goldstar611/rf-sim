@@ -4,7 +4,8 @@ export const STORAGE_KEY = 'web-rf-sim.graph';
 
 export interface PersistedPlot {
   auto?: boolean;
-  view?: { start: number; end: number } | null;
+  panY?: boolean;
+  view?: { start: number; end: number; yMin?: number; yMax?: number } | null;
 }
 
 export interface PersistedNode {
@@ -68,12 +69,22 @@ function sanitizePlot(p: unknown): PersistedPlot | undefined {
   if (!isRecord(p)) return undefined;
   const out: PersistedPlot = {};
   if (typeof p.auto === 'boolean') out.auto = p.auto;
+  if (typeof p.panY === 'boolean') out.panY = p.panY;
   if (
     isRecord(p.view) &&
     isFiniteNumber(p.view.start) &&
     isFiniteNumber(p.view.end)
   ) {
-    out.view = { start: p.view.start, end: p.view.end };
+    const view: NonNullable<PersistedPlot['view']> = { start: p.view.start, end: p.view.end };
+    if (
+      isFiniteNumber(p.view.yMin) &&
+      isFiniteNumber(p.view.yMax) &&
+      p.view.yMax > p.view.yMin
+    ) {
+      view.yMin = p.view.yMin;
+      view.yMax = p.view.yMax;
+    }
+    out.view = view;
   }
   return Object.keys(out).length > 0 ? out : undefined;
 }

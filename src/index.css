@@ -484,10 +484,15 @@ body {
   border-radius: 6px;
 }
 
-.autoscale-btn {
+.plot-btns {
   position: absolute;
   top: 6px;
   right: 8px;
+  display: flex;
+  gap: 4px;
+}
+
+.autoscale-btn {
   background: #212b40;
   border: 1px solid var(--node-border);
   color: var(--muted);
