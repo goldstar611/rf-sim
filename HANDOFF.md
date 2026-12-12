@@ -160,10 +160,7 @@ ports (`port-time` blue / `port-freq` orange + toolbar legend), and a live
 green/red hover ring via `useConnection` (no `invalid` CSS class exists on
 v13 handles — computed per-handle). Wire mode failures now toast instead of
 silently exiting; output→output and input→input drops toast too. Toast CSS
-wraps at `min(80vw, 560px)` (was `nowrap`). Verified with a throwaway
-playwright-core script (`/tmp/opencode/uitest/check.js`, 16/18): only two
-items left unverified — "wire mode: source→source node" toast (returned
-null) and the green-ring check timing. Deferred options (auto-insert
+wraps at `min(80vw, 560px)` (was `nowrap`). Deferred options (auto-insert
 converter, engine-error badges) are documented under open items below.
 
 ## What the last session did (in order) — cross-domain connection UX feedback
