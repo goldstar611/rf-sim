@@ -6,6 +6,18 @@ invariants, block registry, conventions). This file only records what an
 agent would otherwise have to re-discover by reading every source file.
 When you finish a session, update both files.
 
+## Session: multiply + gain utility blocks
+
+- **New `multiply` block** (`u m`): sample-wise product of two time inputs,
+  same conventions as `add` (output length = shorter input, rate/duration
+  follow input A, `{}` until both inputs connected). Enables the coherent
+  DSB-SC detection chain (multiply → future lowpass filter).
+- **New `gain` block** (`u g`): single knob `gainDb` (−60…+60 dB, step 0.5,
+  default 0), applies linear factor `10^(gainDb/20)`; rate/length pass
+  through, `{}` until connected.
+- Smoke +8 checks (registration, chord keys, sample-wise product,
+  6 dB scaling, graph no errors, gain partial); **123 checks total**.
+
 ## Session: AM suppressed carrier (DSB-SC)
 
 - **`amModulator` gains a `suppressedCarrier` checkbox** (default off):
@@ -517,7 +529,7 @@ the old `initial*` consts). Toolbar gained a **Reset** button (with a
 ```bash
 npm run lint                 # oxlint, must be clean (no comments in code)
 npm run build                # tsc -b && vite build
-npx -y tsx scripts/smoke.ts  # 115 checks must pass
+npx -y tsx scripts/smoke.ts  # 123 checks must pass
 ```
 
 After adding/changing a block or engine behavior: update `AGENTS.md` in the

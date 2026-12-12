@@ -138,12 +138,17 @@ message product; μ=1, normalize off gives the unity product
 | `fmModulator` | FM Modulator | `modulation`| carrier, message  | signal  | deviation (knob 0–25000 Hz, step 10, default 5000) — frequency sensitivity k_f: peak deviation = k_f × peak\|m\| |
 | `resampler`   | Resampler    | `utility`  | signal             | signal  | –                                                                 |
 | `add`         | Add          | `utility`  | in A, in B (time)  | signal  | –                                                                 |
+| `multiply`    | Multiply     | `utility`  | in A, in B (time)  | signal  | –                                                                 |
+| `gain`        | Gain         | `utility`  | in (time)          | signal  | gainDb (knob −60…+60 dB, step 0.5) — linear factor 10^(dB/20)     |
 
 The `add` block sums two time-domain signals sample-wise (same convention as
 other multi-input blocks: output length is the shorter of the two inputs,
 output rate/duration follow input A). It returns `{}` until both inputs are
 connected (partial graphs are legal, not errors) — so summing 3+ signals means
-chaining two `add` blocks.
+chaining two `add` blocks. The `multiply` block is the sample-wise product
+with the same length/rate/partial conventions (e.g. for coherent DSB-SC
+detection ahead of a future lowpass filter); `gain` applies a linear factor
+`10^(gainDb/20)` to its single input.
 | `fft`         | FFT          | `utility`  | signal (time)      | spectrum (freq) | size (select 256–8192, powers of two, default 1024); window (select rectangular/hann/blackmanHarris, default rectangular) |
 | `ifft`        | IFFT         | `utility`  | spectrum (freq)    | signal (time)   | –                                                          |
 | `timeGraph`   | Time Graph   | `graph`    | signal             | –       | – (renders `TimePlot`)                                             |
@@ -226,7 +231,7 @@ the chord letter in every label is underlined + accent-colored
 (`.key-underline`, colored via the category's `--cat`), with a `.key-cap`
 letter badge fallback when the letter isn't in the label. Current chords:
 `s s` sine, `s q` square, `m a` AM, `u r` resampler, `u a` add, `u f` FFT,
-`u i` IFFT, `g t` time graph, `g f` freq graph.
+`u i` IFFT, `g t` time graph, `g f` freq graph, `u m` multiply, `u g` gain.
 
 FM convention: the block **regenerates** the carrier from the input signal —
 it estimates tone frequency (zero-crossing count over the window), amplitude

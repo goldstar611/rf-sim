@@ -698,6 +698,43 @@ const fmPartial = evaluate(
 ).results.fm;
 check('FM missing inputs returns {}', fmPartial !== undefined && Object.keys(fmPartial).length === 0);
 
+console.log('multiply + gain blocks:');
+check('multiply registered', getBlock('multiply') !== undefined);
+check('gain registered', getBlock('gain') !== undefined);
+const mgNodes: EngineNode[] = [
+  { id: 'c', type: 'sineSource', params: defaultParams('sineSource') },
+  { id: 'msg', type: 'sineSource', params: { ...defaultParams('sineSource'), frequency: 100, amplitude: 0.5 } },
+  { id: 'mul', type: 'multiply', params: {} },
+  { id: 'g6', type: 'gain', params: { ...defaultParams('gain'), gainDb: 6 } },
+];
+const mgEdges: EngineEdge[] = [
+  { id: 'g1', source: 'c', sourceHandle: 'signal', target: 'mul', targetHandle: 'a' },
+  { id: 'g2', source: 'msg', sourceHandle: 'signal', target: 'mul', targetHandle: 'b' },
+  { id: 'g3', source: 'mul', sourceHandle: 'signal', target: 'g6', targetHandle: 'in' },
+];
+const mgEval = evaluate(mgNodes, mgEdges, ctx);
+check('multiply/gain graph no errors', Object.keys(mgEval.errors).length === 0, JSON.stringify(mgEval.errors));
+const mulOut = mgEval.results.mul?.signal?.samples;
+let mulDev = 0;
+if (mulOut) {
+  for (let i = 0; i < mulOut.length; i++) {
+    const t = i / ctx.sampleRate;
+    mulDev = Math.max(mulDev, Math.abs(mulOut[i] - Math.sin(2 * Math.PI * 1000 * t) * 0.5 * Math.sin(2 * Math.PI * 100 * t)));
+  }
+}
+check('multiply is sample-wise product', mulDev < 1e-5, `maxDev=${mulDev}`);
+const g6Out = mgEval.results.g6?.signal?.samples;
+const lin6 = Math.pow(10, 6 / 20);
+let g6Dev = 0;
+if (g6Out && mulOut) {
+  for (let i = 0; i < g6Out.length; i++) {
+    g6Dev = Math.max(g6Dev, Math.abs(g6Out[i] - mulOut[i] * lin6));
+  }
+}
+check('gain 6 dB scales by 10^(6/20)', g6Dev < 1e-5, `maxDev=${g6Dev}`);
+const gPartial = evaluate([{ id: 'g0', type: 'gain', params: defaultParams('gain') }], [], ctx).results.g0;
+check('gain missing input returns {}', gPartial !== undefined && Object.keys(gPartial).length === 0);
+
 console.log('square source:');
 check('squareSource registered', getBlock('squareSource') !== undefined);
 const squareNodes: EngineNode[] = [
@@ -752,6 +789,8 @@ const expectedKeys: Record<string, string> = {
   squareSource: 'q',
   amModulator: 'a',
   fmModulator: 'm',
+  gain: 'g',
+  multiply: 'm',
   resampler: 'r',
   add: 'a',
   fft: 'f',

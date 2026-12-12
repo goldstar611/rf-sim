@@ -4,6 +4,8 @@ import './amModulator';
 import './fmModulator';
 import './resampler';
 import './add';
+import './gain';
+import './multiply';
 import './timeGraph';
 import './fft';
 import './ifft';
