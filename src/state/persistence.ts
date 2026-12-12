@@ -26,11 +26,18 @@ export interface PersistedEdge {
   targetHandle?: string | null;
 }
 
+export interface PersistedViewport {
+  x: number;
+  y: number;
+  zoom: number;
+}
+
 export interface PersistedDoc {
   version: 1;
   settings: { sampleRate: number; duration: number };
   nodes: PersistedNode[];
   edges: PersistedEdge[];
+  viewport?: PersistedViewport;
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -80,6 +87,13 @@ function sanitizeNode(n: PersistedNode): PersistedNode {
   return { ...n, data: { ...n.data, plot } };
 }
 
+function sanitizeViewport(v: unknown): PersistedViewport | undefined {
+  if (!isRecord(v)) return undefined;
+  if (!isFiniteNumber(v.x) || !isFiniteNumber(v.y) || !isFiniteNumber(v.zoom)) return undefined;
+  if (v.zoom <= 0 || v.zoom > 10) return undefined;
+  return { x: v.x, y: v.y, zoom: v.zoom };
+}
+
 export function parseDoc(raw: string | null): PersistedDoc | null {
   if (raw === null) return null;
   let doc: unknown;
@@ -94,11 +108,13 @@ export function parseDoc(raw: string | null): PersistedDoc | null {
   if (!isFiniteNumber(doc.settings.sampleRate) || !isFiniteNumber(doc.settings.duration)) return null;
   if (!Array.isArray(doc.nodes)) return null;
   if (!Array.isArray(doc.edges)) return null;
+  const viewport = sanitizeViewport(doc.viewport);
   return {
     version: 1,
     settings: { sampleRate: doc.settings.sampleRate, duration: doc.settings.duration },
     nodes: doc.nodes.filter(isValidNode).map(sanitizeNode),
     edges: doc.edges.filter(isValidEdge),
+    viewport,
   };
 }
 

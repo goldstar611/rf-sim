@@ -14,7 +14,8 @@ import { BlockNode } from './components/BlockNode';
 import { Toast } from './components/Toast';
 import { Toolbar } from './components/Toolbar';
 import { getBlock } from './engine/registry';
-import { domainMismatchMessage, WIRE_ALREADY_WIRED, WIRE_PORTS_MISMATCH, useRFStore } from './state/store';
+import { domainMismatchMessage, WIRE_ALREADY_WIRED, WIRE_PORTS_MISMATCH, useRFStore, viewportRestored } from './state/store';
+import type { Viewport } from '@xyflow/react';
 
 const nodeTypes: NodeTypes = { block: BlockNode };
 
@@ -120,10 +121,14 @@ function Flow() {
       isValidConnection={isValidConnection}
       nodeTypes={nodeTypes}
       deleteKeyCode={['Delete', 'Backspace']}
-      fitView
+      defaultViewport={useRFStore.getState().viewport}
+      fitView={!viewportRestored}
       fitViewOptions={{ padding: 0.15 }}
       minZoom={0.15}
       maxZoom={2.5}
+      onMoveEnd={(_event, viewport: Viewport) => {
+        useRFStore.getState().setViewport(viewport);
+      }}
     >
       <Background color="#1c2436" gap={22} size={1} />
       <Controls showInteractive={false} />

@@ -242,7 +242,12 @@ duration = 20 ms (N = 2000 samples).
   action (no re-evaluation), and `TimePlot`/`FrequencyPlot` are fully
   controlled by it (no local autoscale/zoom state). `parseDoc` sanitizes
   `plot` per node and silently drops malformed values (old docs without
-  `plot` load as autoscale-on, so no version bump was needed).
+  `plot` load as autoscale-on, so no version bump was needed). The canvas
+  **viewport** (`{x, y, zoom}`) persists the same way as an optional
+  doc-level field: `setViewport` stores it (via `onMoveEnd` in App.tsx), and
+  on load the ReactFlow gets it as `defaultViewport` with `fitView` disabled;
+  a doc without a viewport (or fresh storage) keeps the old fitView-on-mount
+  behavior. Imports apply the doc viewport via `useReactFlow().setViewport`.
 - Deleting nodes works with **Delete or Backspace** (`deleteKeyCode={['Delete', 'Backspace']}`
   in App.tsx, covering mac/Windows/Linux keyboard layouts).
 - Do not add dependencies without checking `package.json` first; the runtime

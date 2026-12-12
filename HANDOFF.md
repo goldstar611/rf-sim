@@ -6,6 +6,31 @@ invariants, block registry, conventions). This file only records what an
 agent would otherwise have to re-discover by reading every source file.
 When you finish a session, update both files.
 
+## Session: viewport persistence
+
+User bug report: with a large layout, refresh always zoomed out/fit — the
+canvas pan+zoom was never saved. Root cause: `fitView` (App.tsx) re-fits on
+every mount and nothing persisted the viewport.
+
+Fix — the viewport (`{x, y, zoom}`) now persists as an optional doc-level
+field:
+- `persistence.ts`: `PersistedDoc.viewport?` + `sanitizeViewport` (finite
+  x/y, zoom in `(0, 10]`; invalid → dropped).
+- `store.ts`: `viewport: Viewport` state + `setViewport` action (no
+  re-evaluation); `buildDoc(settings, nodes, edges, viewport)` includes it;
+  `loadGraph` adopts `doc.viewport ?? current`; module consts
+  `initialViewport` + exported `viewportRestored` flag. No version bump.
+- `App.tsx`: `fitView` is now conditional (`fitView={!viewportRestored}`) —
+  fresh users still get the nice fit-on-mount, returning users restore the
+  exact saved pan/zoom via `defaultViewport`. `onMoveEnd` stores the
+  viewport (debounced autosave picks it up). Programmatic fitView does not
+  fire `onMoveEnd`, so a fit-only session is not persisted until the user
+  pans — matches old behavior.
+- `Toolbar.tsx`: import applies `doc.viewport` via
+  `useReactFlow().setViewport` (programmatic move, no event needed).
+- Smoke: +3 `parseDoc` checks (valid viewport kept, non-numeric dropped,
+  zero zoom dropped); 76 checks total.
+
 ## Session: Hann window on the FFT block
 
 User request (first open item from the list). New `window` select param on
@@ -32,7 +57,7 @@ narrow for "Rectangular"); the stored value is still `rectangular`.
 ## State of the project
 
 Stable and verified: `npm run lint` clean, `npm run build` succeeds,
-`npx -y tsx scripts/smoke.ts` passes all 73 checks. Git repo initialized on
+`npx -y tsx scripts/smoke.ts` passes all 76 checks. Git repo initialized on
 branch `master` with root commit `ac6670f` (initial import of all sources;
 `dist/` and `node_modules/` are gitignored). `dist/` in the tree is current
 (contains the frequency-domain blocks, toolbar dropdowns, FrequencyPlot zoom,
@@ -375,7 +400,7 @@ the old `initial*` consts). Toolbar gained a **Reset** button (with a
 ```bash
 npm run lint                 # oxlint, must be clean (no comments in code)
 npm run build                # tsc -b && vite build
-npx -y tsx scripts/smoke.ts  # 73 checks must pass
+npx -y tsx scripts/smoke.ts  # 76 checks must pass
 ```
 
 After adding/changing a block or engine behavior: update `AGENTS.md` in the

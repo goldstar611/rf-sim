@@ -28,7 +28,7 @@ export function Toolbar() {
   const exportGraph = useRFStore((s) => s.exportGraph);
   const loadGraph = useRFStore((s) => s.loadGraph);
   const showToast = useRFStore((s) => s.showToast);
-  const { screenToFlowPosition } = useReactFlow();
+  const { screenToFlowPosition, setViewport: setFlowViewport } = useReactFlow();
   const [open, setOpen] = useState<BlockCategory | null>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -75,6 +75,7 @@ export function Toolbar() {
           return;
         }
         loadGraph(doc);
+        if (doc.viewport) setFlowViewport(doc.viewport);
         showToast('graph imported');
       })
       .catch(() => showToast('import failed: could not read file'));

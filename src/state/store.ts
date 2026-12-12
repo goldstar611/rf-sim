@@ -14,6 +14,7 @@ import type { EdgeSignal, EngineEdge, EngineNode, ParamValue, SignalDomain } fro
 import '../engine/blocks';
 import { clearDoc, maxIdCounter, readDoc, writeDoc } from './persistence';
 import type { PersistedDoc, PersistedEdge, PersistedNode, PersistedPlot } from './persistence';
+import type { Viewport } from '@xyflow/react';
 
 export interface BlockNodeData extends Record<string, unknown> {
   blockType: string;
@@ -55,6 +56,7 @@ interface RFStore {
   nodes: BlockFlowNode[];
   edges: Edge[];
   settings: Settings;
+  viewport: Viewport;
   wireMode: boolean;
   wireSource: WireSource | null;
   results: Record<string, Record<string, EdgeSignal | undefined>>;
@@ -71,6 +73,7 @@ interface RFStore {
   setParam: (nodeId: string, key: string, value: ParamValue) => void;
   setName: (nodeId: string, name: string) => void;
   setPlotState: (nodeId: string, plot: PersistedPlot) => void;
+  setViewport: (viewport: Viewport) => void;
   setSettings: (patch: Partial<Settings>) => void;
   resetGraph: () => void;
   exportGraph: () => void;
@@ -129,8 +132,8 @@ function edgesToDoc(edges: Edge[]): PersistedEdge[] {
   }));
 }
 
-function buildDoc(settings: Settings, nodes: BlockFlowNode[], edges: Edge[]): PersistedDoc {
-  return { version: 1, settings, nodes: nodesToDoc(nodes), edges: edgesToDoc(edges) };
+function buildDoc(settings: Settings, nodes: BlockFlowNode[], edges: Edge[], viewport: Viewport): PersistedDoc {
+  return { version: 1, settings, nodes: nodesToDoc(nodes), edges: edgesToDoc(edges), viewport };
 }
 
 function docToNodes(list: PersistedNode[]): BlockFlowNode[] {
@@ -228,12 +231,16 @@ const initialNodes = persisted ? docToNodes(persisted.nodes) : defaultNodes;
 const initialEdges = persisted ? docToEdges(persisted.edges) : defaultEdges;
 const initialSettings: Settings = persisted ? persisted.settings : defaultSettings;
 
+const initialViewport: Viewport = persisted?.viewport ?? { x: 0, y: 0, zoom: 1 };
+export const viewportRestored: boolean = persisted?.viewport !== undefined;
+
 const initialEval = evaluate(toEngineNodes(initialNodes), toEngineEdges(initialEdges), initialSettings);
 
 export const useRFStore = create<RFStore>((set, get) => ({
   nodes: initialNodes,
   edges: initialEdges,
   settings: initialSettings,
+  viewport: initialViewport,
   wireMode: false,
   wireSource: null,
   results: initialEval.results,
@@ -352,6 +359,10 @@ export const useRFStore = create<RFStore>((set, get) => ({
     set({ nodes });
   },
 
+  setViewport: (viewport) => {
+    set({ viewport });
+  },
+
   setSettings: (patch) => {
     const settings = { ...get().settings, ...patch };
     const { results, inputs, errors } = evaluate(toEngineNodes(get().nodes), toEngineEdges(get().edges), settings);
@@ -378,8 +389,8 @@ export const useRFStore = create<RFStore>((set, get) => ({
   },
 
   exportGraph: () => {
-    const { settings, nodes, edges } = get();
-    const blob = new Blob([JSON.stringify(buildDoc(settings, nodes, edges), null, 2)], {
+    const { settings, nodes, edges, viewport } = get();
+    const blob = new Blob([JSON.stringify(buildDoc(settings, nodes, edges, viewport), null, 2)], {
       type: 'application/json',
     });
     const url = URL.createObjectURL(blob);
@@ -403,6 +414,7 @@ export const useRFStore = create<RFStore>((set, get) => ({
       nodes: nextNodes,
       edges: nextEdges,
       settings: doc.settings,
+      viewport: doc.viewport ?? get().viewport,
       results,
       inputs,
       errors,
@@ -416,6 +428,6 @@ let saveTimer: ReturnType<typeof setTimeout> | null = null;
 useRFStore.subscribe((state) => {
   if (saveTimer !== null) clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
-      writeDoc(buildDoc(state.settings, state.nodes, state.edges));
+      writeDoc(buildDoc(state.settings, state.nodes, state.edges, state.viewport));
     }, 300);
 });

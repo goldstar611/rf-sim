@@ -466,6 +466,36 @@ check('parseDoc drops a malformed plot view', (() => {
 })());
 check('parseDoc drops a malformed plot object', plotNode('timeGraph-4') === undefined);
 
+const vpRaw = JSON.stringify({
+  version: 1,
+  settings: { sampleRate: 100000, duration: 0.02 },
+  nodes: [],
+  edges: [],
+  viewport: { x: 12.5, y: -340, zoom: 0.8 },
+});
+const withVp = parseDoc(vpRaw);
+check('parseDoc keeps a valid viewport', withVp?.viewport?.x === 12.5 && withVp?.viewport?.zoom === 0.8);
+
+const badVpRaw = JSON.stringify({
+  version: 1,
+  settings: { sampleRate: 100000, duration: 0.02 },
+  nodes: [],
+  edges: [],
+  viewport: { x: 'left', y: 0, zoom: 1 },
+});
+const badVp = parseDoc(badVpRaw);
+check('parseDoc drops a malformed viewport', badVp !== null && badVp.viewport === undefined);
+
+const badZoomRaw = JSON.stringify({
+  version: 1,
+  settings: { sampleRate: 100000, duration: 0.02 },
+  nodes: [],
+  edges: [],
+  viewport: { x: 0, y: 0, zoom: 0 },
+});
+const badZoom = parseDoc(badZoomRaw);
+check('parseDoc drops a non-positive zoom', badZoom !== null && badZoom.viewport === undefined);
+
 console.log('export/import round-trip:');
 const exportDoc = {
   version: 1,
