@@ -932,6 +932,81 @@ const noiseEval = evaluate(noiseNodes, noiseEdges, ctx);
 check('noise graph no errors', Object.keys(noiseEval.errors).length === 0, JSON.stringify(noiseEval.errors));
 check('noise graph output length = 2000', noiseEval.results.sum?.signal?.samples.length === 2000);
 
+console.log('delay block:');
+check('delay registered', getBlock('delay') !== undefined);
+const delaySig = new Float32Array(2000);
+for (let i = 0; i < delaySig.length; i++) {
+  const t = i / ctx.sampleRate;
+  delaySig[i] = Math.sin(2 * Math.PI * 1000 * t) + 0.5 * Math.cos(2 * Math.PI * 250 * t);
+}
+const delayOut = getBlock('delay')!.process(
+  { in: { samples: delaySig, sampleRate: ctx.sampleRate, duration: 0.02 } },
+  { ...defaultParams('delay'), delay: 0.1 },
+  ctx,
+).signal;
+const dSamples = delayOut && !isSpectrum(delayOut) ? delayOut.samples : undefined;
+const D = 10;
+let shiftErr = 0;
+let headOk = true;
+if (dSamples) {
+  for (let i = D; i < dSamples.length; i++) {
+    shiftErr = Math.max(shiftErr, Math.abs(dSamples[i] - delaySig[i - D]));
+  }
+  for (let i = 0; i < D; i++) {
+    if (dSamples[i] !== 0) headOk = false;
+  }
+}
+check('delay 0.1 ms shifts by 10 samples', shiftErr === 0, `maxErr=${shiftErr}`);
+check('delay zero-pads the head', headOk);
+
+const delayZero = getBlock('delay')!.process(
+  { in: { samples: delaySig, sampleRate: ctx.sampleRate, duration: 0.02 } },
+  { ...defaultParams('delay'), delay: 0 },
+  ctx,
+).signal;
+const zSamples = delayZero && !isSpectrum(delayZero) ? delayZero.samples : undefined;
+let passthroughOk = zSamples?.length === 2000;
+if (zSamples) {
+  for (let i = 0; i < zSamples.length; i++) {
+    if (zSamples[i] !== delaySig[i]) passthroughOk = false;
+  }
+}
+check('delay 0 is exact passthrough', passthroughOk === true);
+
+const delayFrac = getBlock('delay')!.process(
+  { in: { samples: delaySig, sampleRate: ctx.sampleRate, duration: 0.02 } },
+  { ...defaultParams('delay'), delay: 0.104 },
+  ctx,
+).signal;
+const fSamples = delayFrac && !isSpectrum(delayFrac) ? delayFrac.samples : undefined;
+let fracOk = fSamples?.length === 2000;
+if (fSamples && dSamples) {
+  for (let i = 0; i < fSamples.length; i++) {
+    if (fSamples[i] !== dSamples[i]) fracOk = false;
+  }
+}
+check('fractional 0.104 ms rounds to same 10 samples as 0.1 ms', fracOk === true);
+
+check('delay output length = input length', dSamples?.length === 2000);
+check('delay output rate = input rate', delayOut && !isSpectrum(delayOut) ? delayOut.sampleRate === 100000 : false);
+check('delay output duration = sample span', delayOut && !isSpectrum(delayOut) ? delayOut.duration === 2000 / ctx.sampleRate : false);
+
+const dPartial = evaluate([{ id: 'd0', type: 'delay', params: defaultParams('delay') }], [], ctx).results.d0;
+check('delay missing input returns {}', dPartial !== undefined && Object.keys(dPartial).length === 0);
+
+const dGraphNodes: EngineNode[] = [
+  { id: 's', type: 'sineSource', params: defaultParams('sineSource') },
+  { id: 'd', type: 'delay', params: defaultParams('delay') },
+  { id: 'g', type: 'timeGraph', params: {} },
+];
+const dGraphEdges: EngineEdge[] = [
+  { id: 'dg1', source: 's', sourceHandle: 'signal', target: 'd', targetHandle: 'in' },
+  { id: 'dg2', source: 'd', sourceHandle: 'signal', target: 'g', targetHandle: 'signal' },
+];
+const dGraph = evaluate(dGraphNodes, dGraphEdges, ctx);
+check('sine -> delay -> timeGraph no errors', Object.keys(dGraph.errors).length === 0, JSON.stringify(dGraph.errors));
+check('delay graph output length = 2000', dGraph.results.d?.signal?.samples.length === 2000);
+
 console.log('block chord keys:');
 const expectedKeys: Record<string, string> = {
   sineSource: 's',
@@ -948,6 +1023,7 @@ const expectedKeys: Record<string, string> = {
   freqGraph: 'f',
   lowpassFilter: 'l',
   noiseSource: 'a',
+  delay: 'd',
 };
 for (const [type, key] of Object.entries(expectedKeys)) {
   check(`key '${key}' on ${type}`, getBlock(type)?.key === key);

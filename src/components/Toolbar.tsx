@@ -6,7 +6,7 @@ import { isEditableTarget, setChordPending } from './keyboard';
 import { parseDoc } from '../state/persistence';
 import { useRFStore } from '../state/store';
 
-const CATEGORY_ORDER: BlockCategory[] = ['source', 'modulation', 'noise', 'utility', 'filter', 'graph'];
+const CATEGORY_ORDER: BlockCategory[] = ['source', 'modulation', 'noise', 'utility', 'filter', 'channel', 'graph'];
 
 const CATEGORY_KEYS: Partial<Record<BlockCategory, string>> = {
   source: 's',
@@ -14,6 +14,7 @@ const CATEGORY_KEYS: Partial<Record<BlockCategory, string>> = {
   noise: 'n',
   utility: 'u',
   filter: 'f',
+  channel: 'c',
   graph: 'g',
 };
 

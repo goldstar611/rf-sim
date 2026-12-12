@@ -142,6 +142,7 @@ message product; μ=1, normalize off gives the unity product
 | `multiply`    | Multiply     | `utility`  | in A, in B (time)  | signal  | –                                                                 |
 | `gain`        | Gain         | `utility`  | in (time)          | signal  | gainDb (knob −60…+60 dB, step 0.5) — linear factor 10^(dB/20)     |
 | `lowpassFilter` | Lowpass Filter | `filter` | in (time)        | signal  | cutoff (knob 50–25000 Hz, log, default 4000), taps (knob 7–127 odd, default 31), window (select rectangular/hann/blackmanHarris, default hann) |
+| `delay`       | Delay         | `channel`  | in (time)          | signal  | delay (knob 0–50 ms, step 0.1, default 1) — D = round(ms/1000·Fs) sample delay |
 
 The `add` block sums two time-domain signals sample-wise (same convention as
 other multi-input blocks: output length is the shorter of the two inputs,
@@ -158,6 +159,13 @@ padding past the edges) so there is no group delay — edge transients are the
 only artifact of the finite window. `cutoff ≥ Nyquist` short-circuits to a
 passthrough copy. `taps` is forced odd within 7–127 (even rounds up);
 unknown `window` values fall back to rectangular (same pattern as `fft`).
+
+`delay` is a delay line over the finite eval buffer: `out[n] = in[n − D]`
+with `D = round(delay/1000·Fs)`; samples before `D` are zero (signal hasn't
+"arrived" within the window), delay 0 short-circuits to an exact passthrough
+copy, and output length/rate/duration equal the input's. It is sample-based,
+so fractional delays round to the nearest sample (linear interpolation for
+fractional delay is a possible future upgrade).
 | `fft`         | FFT          | `utility`  | signal (time)      | spectrum (freq) | size (select 256–8192, powers of two, default 1024); window (select rectangular/hann/blackmanHarris, default rectangular) |
 | `ifft`        | IFFT         | `utility`  | spectrum (freq)    | signal (time)   | –                                                          |
 | `timeGraph`   | Time Graph   | `graph`    | signal             | –       | – (renders `TimePlot`)                                             |
@@ -243,7 +251,8 @@ letter badge fallback when the letter isn't in the label. Current chords:
 `s s` sine, `s q` square, `m a` AM, `u r` resampler, `u a` add, `u f` FFT,
 `u i` IFFT, `g t` time graph, `g f` freq graph, `u m` multiply, `u g` gain,
 `f l` lowpass filter (first `filter`-category block; category accent red),
-`n a` noise (first `noise`-category block; category accent green).
+`n a` noise (first `noise`-category block; category accent green),
+`c d` delay (first `channel`-category block; category accent purple).
 
 FM convention: the block **regenerates** the carrier from the input signal —
 it estimates tone frequency (zero-crossing count over the window), amplitude
@@ -270,7 +279,7 @@ rate/duration per the engine contract; a pure source (no inputs).
 the `filter` category. Planned categories and
 prefixes (registry-derived, so dropdowns appear automatically; only
 `--cat-<name>` CSS and the `BlockCategory` union need adding):
-`channel`→`c`, `sync`→`y` (the `noise`→`n` and `filter`→`f` categories now
+`sync`→`y` (the `noise`→`n`, `filter`→`f`, and `channel`→`c` categories now
 exist). Planned block
 letters: noise `n p` pink / `n b` brown (AWGN `n a` shipped); digital
 modulation as **separate blocks** (user decision) — `m p` PSK, `m q` QAM,
@@ -278,7 +287,7 @@ modulation as **separate blocks** (user decision) — `m p` PSK, `m q` QAM,
 `m o` OFDM (analog FM would take `m m`); filters `f l` lowpass / `f h`
 highpass / `f b` bandpass / `f n` notch / `f r` FIR; channel `c a` AWGN /
 `c r` Rayleigh / `c i` Rician / `c m` multipath / `c f` CFO / `c p` phase
-noise / `c q` IQ imbalance / `c d` delay / `c x` nonlinearity; sync
+noise / `c q` IQ imbalance / `c d` delay (shipped) / `c x` nonlinearity; sync
 `y c` carrier recovery / `y t` timing recovery / `y a` AGC / `y e`
 equalizer; graph `g c` constellation / `g e` eye diagram / `g w` waterfall
 / `g m` meter; utility `u m` multiply / `u g` gain. Note:

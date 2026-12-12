@@ -6,6 +6,23 @@ invariants, block registry, conventions). This file only records what an
 agent would otherwise have to re-discover by reading every source file.
 When you finish a session, update both files.
 
+## Session: delay block (channel category)
+
+- **First `channel`-category block: `delay`** (`src/engine/blocks/delay.ts`,
+  chord `c d`, accent purple `#c084fc`): sample-based delay line over the
+  finite eval buffer, `D = round(delayMs/1000·Fs)` with a `delay` knob
+  0–50 ms (step 0.1, default 1). Samples before `D` stay zero, delay 0 is an
+  exact passthrough copy, output length/rate/duration equal the input's.
+  Fractional ms values round to the nearest sample (linear interpolation is
+  noted in AGENTS.md as a possible upgrade). Rejects `Spectrum` inputs and
+  returns `{}` when unconnected, like the other time-domain blocks.
+- New category plumbing: `BlockCategory` union + `CATEGORY_ORDER` (before
+  `graph`) + `CATEGORY_KEYS` (`c`) + `--cat-channel` / `.cat-channel` /
+  `.tbtn.cat-channel:hover` CSS.
+- Smoke +12 checks (registration, 0.1 ms = 10-sample shift, zero-padded head,
+  passthrough at 0, fractional rounding, length/rate/duration, partial graph,
+  sine→delay→timeGraph, chord key); **156 checks total**. Lint + build clean.
+
 ## Session: AWGN noise source (noise category)
 
 - **New block `noiseSource`** (`src/engine/blocks/noiseSource.ts`, label
@@ -589,7 +606,7 @@ the old `initial*` consts). Toolbar gained a **Reset** button (with a
 ```bash
 npm run lint                 # oxlint, must be clean (no comments in code)
 npm run build                # tsc -b && vite build
-npx -y tsx scripts/smoke.ts  # 144 checks must pass
+npx -y tsx scripts/smoke.ts  # 156 checks must pass
 ```
 
 After adding/changing a block or engine behavior: update `AGENTS.md` in the

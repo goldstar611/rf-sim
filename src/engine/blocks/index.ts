@@ -7,6 +7,7 @@ import './resampler';
 import './add';
 import './gain';
 import './lowpassFilter';
+import './delay';
 import './multiply';
 import './timeGraph';
 import './fft';
