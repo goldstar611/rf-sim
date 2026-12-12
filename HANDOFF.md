@@ -15,6 +15,36 @@ branch `master` with root commit `ac6670f` (initial import of all sources;
 (contains the frequency-domain blocks, toolbar dropdowns, FrequencyPlot zoom,
 and localStorage autosave).
 
+## Session: AM normalization checkbox
+
+User noticed the message amplitude knob had no effect on the AM waveform —
+root cause: the block peak-normalized the message unconditionally. Fix (user
+decision): made normalization a **`peakNormalize` checkbox (default off)** on
+the AM Modulator. Default is now the *unnormalized* textbook form
+`y = A_c·(1 + μ·m)` — message amplitude scales depth, μ > 1 + amp > 1
+overmodulates (the 1.5 knob max is deliberate); the checkbox restores
+`y = A_c·(1 + μ·m/peak(m))` (amplitude knob becomes a no-op). Required
+`ParamValue` to accept `boolean` and a new `checkbox` kind in `ParamDef` +
+`ParamControls` (styled `.param-check`, accent-color checkbox). Existing
+saved graphs lack the key and read as off (no migration needed — engine tests
+`=== true`). Smoke: 4 new checks (off: amp 0.5 → depth 0.4/peak 1.4 matches
+closed form; on: peak 1.8 regardless of amp). Total 54 checks.
+
+### Later in the same session: cross-domain connection UX (merged from wire-ux-feedback)
+
+Silent rejection of cross-domain wiring replaced with three feedback layers:
+`onConnectEnd` toast (mismatch w/ FFT/IFFT suggestion vs already-wired, works
+for both drag directions — handles normalized by `type`), domain-colored
+ports (`port-time` blue / `port-freq` orange + toolbar legend), and a live
+green/red hover ring via `useConnection` (no `invalid` CSS class exists on
+v13 handles — computed per-handle). Wire mode failures now toast instead of
+silently exiting; output→output and input→input drops toast too. Toast CSS
+wraps at `min(80vw, 560px)` (was `nowrap`). Verified with a throwaway
+playwright-core script (`/tmp/opencode/uitest/check.js`, 16/18): only two
+items left unverified — "wire mode: source→source node" toast (returned
+null) and the green-ring check timing. Deferred options (auto-insert
+converter, engine-error badges) are documented under open items below.
+
 ## What the last session did (in order) — cross-domain connection UX feedback
 
 User problem: dragging a Freq Graph output onto a time-domain sink (or vice

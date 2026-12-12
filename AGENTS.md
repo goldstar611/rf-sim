@@ -65,7 +65,7 @@ src/state/persistence.ts localStorage autosave: versioned graph doc, parse/valid
 src/components/
   BlockNode.tsx    custom node renderer (handles, name field, params or plot)
   Knob.tsx         draggable SVG knob (log/linear, step, shift=fine, dblclick=reset)
-  ParamControls.tsx knob/number/select widgets from ParamDef
+  ParamControls.tsx knob/number/select/checkbox widgets from ParamDef
   TimePlot.tsx     canvas waveform with pan/zoom/autoscale
   FrequencyPlot.tsx canvas spectrum (dB magnitude, autoscale toggle; wheel zoom + drag pan when off)
   Toolbar.tsx      per-category add-block dropdowns + global Fs/duration settings
@@ -111,7 +111,8 @@ sinks/plots.
   downsample it aliases near Nyquist and on upsample it rolls off near
   Nyquist — fine for preview-grade signals, not a proper polyphase
   resampler. Blocks themselves do not validate rates.
-- Params are `number | string`; blocks coerce via the shared `num()` helper
+- Params are `number | string | boolean`; blocks coerce numeric params via the
+  shared `num()` helper
   (`src/engine/params.ts`) and fall back to defaults on NaN.
   `defaultParams(type)` snapshots ParamDef defaults at registry time.
 
@@ -120,7 +121,13 @@ sinks/plots.
 | type          | label        | category   | inputs             | outputs | params                                                            |
 | ------------- | ------------ | ---------- | ------------------ | ------- | ----------------------------------------------------------------- |
 | `sineSource`  | Sine Source  | `source`   | –                  | signal  | frequency (knob, 10–50000 Hz, log), amplitude (knob 0–2 V), phase (knob 0–360°) |
-| `amModulator` | AM Modulator | `modulation`| carrier, message  | signal  | modulationIndex (knob 0–1.5, step 0.01)                           |
+| `amModulator` | AM Modulator | `modulation`| carrier, message  | signal  | modulationIndex (knob 0–1.5, step 0.01), peakNormalize (checkbox, default off) |
+
+AM convention: **default is unnormalized** `y = A_c·(1 + μ·m)` — the message
+source's amplitude knob directly scales modulation depth (μ > 1 + amp > 1
+visibly overmodulates, which the 0–1.5 knob permits deliberately). The
+`peakNormalize` checkbox restores peak-normalized `y = A_c·(1 + μ·m/peak(m))`,
+which makes the message amplitude a no-op (depth set by μ alone).
 | `resampler`   | Resampler    | `utility`  | signal             | signal  | –                                                                 |
 | `fft`         | FFT          | `utility`  | signal (time)      | spectrum (freq) | size (select 256–8192, powers of two, default 1024)         |
 | `ifft`        | IFFT         | `utility`  | spectrum (freq)    | signal (time)   | –                                                          |

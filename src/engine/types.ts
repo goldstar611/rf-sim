@@ -18,12 +18,12 @@ export function isSpectrum(sig: EdgeSignal | undefined): sig is Spectrum {
   return sig !== undefined && 'bins' in sig;
 }
 
-export type ParamValue = number | string;
+export type ParamValue = number | string | boolean;
 
 export interface ParamDef {
   key: string;
   label: string;
-  kind: 'knob' | 'number' | 'select';
+  kind: 'knob' | 'number' | 'select' | 'checkbox';
   default: ParamValue;
   min?: number;
   max?: number;

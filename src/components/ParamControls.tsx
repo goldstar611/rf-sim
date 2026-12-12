@@ -23,6 +23,19 @@ export function ParamControls({ def, params, onChange }: ParamControlsProps) {
             />
           );
         }
+        if (p.kind === 'checkbox') {
+          return (
+            <label key={p.key} className="param param-check">
+              <input
+                className="nodrag"
+                type="checkbox"
+                checked={value === true}
+                onChange={(e) => onChange(p.key, e.target.checked)}
+              />
+              <span>{p.label}</span>
+            </label>
+          );
+        }
         if (p.kind === 'select') {
           return (
             <label key={p.key} className="param">

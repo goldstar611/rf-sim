@@ -75,6 +75,42 @@ for (let i = 0; i < am.length; i++) {
 }
 check('AM samples match (1+mu*m)*c', maxDev < 1e-5, `maxDev=${maxDev}`);
 
+console.log('AM normalization checkbox:');
+const normNodes: EngineNode[] = [
+  { id: 'carrier', type: 'sineSource', params: defaultParams('sineSource') },
+  { id: 'message', type: 'sineSource', params: { ...defaultParams('sineSource'), frequency: 100, amplitude: 0.5 } },
+  { id: 'am-raw', type: 'amModulator', params: defaultParams('amModulator') },
+  { id: 'am-norm', type: 'amModulator', params: { ...defaultParams('amModulator'), peakNormalize: true } },
+];
+const normEdges: EngineEdge[] = [
+  { id: 'n1', source: 'carrier', sourceHandle: 'signal', target: 'am-raw', targetHandle: 'carrier' },
+  { id: 'n2', source: 'message', sourceHandle: 'signal', target: 'am-raw', targetHandle: 'message' },
+  { id: 'n3', source: 'carrier', sourceHandle: 'signal', target: 'am-norm', targetHandle: 'carrier' },
+  { id: 'n4', source: 'message', sourceHandle: 'signal', target: 'am-norm', targetHandle: 'message' },
+];
+const normEval = evaluate(normNodes, normEdges, ctx);
+check('normalization graphs no errors', Object.keys(normEval.errors).length === 0, JSON.stringify(normEval.errors));
+const amRaw = normEval.results['am-raw']?.signal?.samples;
+const amNorm = normEval.results['am-norm']?.signal?.samples;
+let normDev = 0;
+if (amRaw) {
+  for (let i = 0; i < amRaw.length; i++) {
+    const t = i / ctx.sampleRate;
+    const c = Math.sin(2 * Math.PI * 1000 * t);
+    const m = Math.sin(2 * Math.PI * 100 * t);
+    normDev = Math.max(normDev, Math.abs(amRaw[i] - c * (1 + 0.8 * 0.5 * m)));
+  }
+}
+check('checkbox off: message amp scales depth', normDev < 1e-5, `maxDev=${normDev}`);
+let rawPeak = 0;
+let normPeak = 0;
+for (let i = 0; i < (amRaw?.length ?? 0); i++) {
+  rawPeak = Math.max(rawPeak, Math.abs(amRaw![i]));
+  normPeak = Math.max(normPeak, Math.abs(amNorm![i]));
+}
+check('checkbox off: peak ~1.4 (half-depth)', Math.abs(rawPeak - 1.4) < 0.02, `got ${rawPeak.toFixed(4)}`);
+check('checkbox on: peak ~1.8 (amplitude is no-op)', Math.abs(normPeak - 1.8) < 0.02, `got ${normPeak.toFixed(4)}`);
+
 console.log('cycle detection:');
 const cyclicEdges: EngineEdge[] = [
   ...edges,

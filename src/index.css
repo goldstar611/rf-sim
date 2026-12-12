@@ -356,6 +356,17 @@ body {
   width: 84px;
 }
 
+.param-check {
+  flex-direction: row;
+  align-items: center;
+  gap: 5px;
+}
+
+.param-check input {
+  width: auto;
+  accent-color: var(--cat, var(--blue));
+}
+
 /* ---------- knob ---------- */
 
 .knob {

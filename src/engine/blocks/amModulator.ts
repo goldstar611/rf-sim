@@ -14,6 +14,7 @@ const amModulator: BlockDef = {
   outputs: [{ key: 'signal', label: 'signal', domain: 'time' }],
   params: [
     { key: 'modulationIndex', label: 'Mod index', kind: 'knob', default: 0.8, min: 0, max: 1.5, step: 0.01 },
+    { key: 'peakNormalize', label: 'Normalize message', kind: 'checkbox', default: false },
   ],
   process(
     inputs: Record<string, EdgeSignal | undefined>,
@@ -24,14 +25,18 @@ const amModulator: BlockDef = {
     const message = inputs.message;
     if (!carrier || !message || isSpectrum(carrier) || isSpectrum(message)) return {};
     const mu = num(params, 'modulationIndex', 0.8);
+    const normalize = params.peakNormalize === true;
 
     const n = Math.min(carrier.samples.length, message.samples.length);
-    let peak = 0;
-    for (let i = 0; i < n; i++) {
-      const a = Math.abs(message.samples[i]);
-      if (a > peak) peak = a;
+    let norm = 1;
+    if (normalize) {
+      let peak = 0;
+      for (let i = 0; i < n; i++) {
+        const a = Math.abs(message.samples[i]);
+        if (a > peak) peak = a;
+      }
+      norm = peak > 0 ? peak : 1;
     }
-    const norm = peak > 0 ? peak : 1;
 
     const samples = new Float32Array(n);
     for (let i = 0; i < n; i++) {
