@@ -169,9 +169,13 @@ duration = 20 ms (N = 2000 samples).
 ## Conventions & gotchas
 
 - No comments in code (per project style); keep `oxlint` clean.
-- React Flow handles use `id` = port key; `Handle` vertical offsets are
-  hard-coded (`PORT_TOP`/`PORT_GAP` in BlockNode.tsx) — keep them in sync with
-  node layout when adding ports.
+- React Flow handles use `id` = port key; ports render in **flow layout** —
+  each port row is a `.port-row` div (26 px tall) between `.block-header` and
+  `.block-body`, holding input `i` on the left and output `i` on the right
+  (`BlockNode.tsx` builds `max(inputs, outputs)` rows). Handles have no inline
+  `top`; they center on the row via xyflow's default CSS. Node height is
+  therefore always tall enough for the outermost port on either side — never
+  reintroduce absolute `PORT_TOP`-style offsets in JSX.
 - Interactive canvas/knob elements must carry the `nodrag nowheel` classes so
   React Flow doesn't hijack their pointer/wheel events.
 - **Wire tool (`w`):** pressing `w` toggles a LabVIEW-style two-click wiring
