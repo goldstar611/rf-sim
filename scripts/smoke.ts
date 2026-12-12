@@ -604,9 +604,58 @@ check('round-trip: keeps boolean param', reparsed?.nodes[1].data.params.peakNorm
 check('round-trip: keeps string param', reparsed?.nodes[2].data.params.size === '2048');
 check('round-trip: maxIdCounter = 3', reparsed !== null && maxIdCounter(reparsed) === 3);
 
+console.log('square source:');
+check('squareSource registered', getBlock('squareSource') !== undefined);
+const squareNodes: EngineNode[] = [
+  { id: 'sq', type: 'squareSource', params: defaultParams('squareSource') },
+];
+const sqSig = evaluate(squareNodes, [], ctx).results.sq.signal.samples;
+let sqErr = 0;
+for (let i = 0; i < 200; i++) {
+  const expected = i % 100 < 50 ? 1 : -1;
+  sqErr = Math.max(sqErr, Math.abs(sqSig[i] - expected));
+}
+check('square 50% duty is ±1 V at 1 kHz', sqErr < 1e-6, `maxErr=${sqErr}`);
+
+const sq25 = evaluate(
+  [{ id: 'sq', type: 'squareSource', params: { ...defaultParams('squareSource'), duty: 25, amplitude: 0.5 } }],
+  [],
+  ctx,
+).results.sq.signal.samples;
+let sq25Err = 0;
+for (let i = 0; i < 200; i++) {
+  const expected = i % 100 < 25 ? 0.5 : -0.5;
+  sq25Err = Math.max(sq25Err, Math.abs(sq25[i] - expected));
+}
+check('square 25% duty honors amp=0.5', sq25Err < 1e-6, `maxErr=${sq25Err}`);
+
+const sqPhase = evaluate(
+  [{ id: 'sq', type: 'squareSource', params: { ...defaultParams('squareSource'), phase: 180 } }],
+  [],
+  ctx,
+).results.sq.signal.samples;
+let sqPhErr = 0;
+for (let i = 0; i < 200; i++) {
+  const expected = i % 100 < 50 ? -1 : 1;
+  sqPhErr = Math.max(sqPhErr, Math.abs(sqPhase[i] - expected));
+}
+check('square phase 180° inverts polarity', sqPhErr < 1e-6, `maxErr=${sqPhErr}`);
+
+const sqClamp = evaluate(
+  [{ id: 'sq', type: 'squareSource', params: { ...defaultParams('squareSource'), duty: 0 } }],
+  [],
+  ctx,
+).results.sq.signal.samples;
+let sqClampOk = true;
+for (let i = 0; i < sqClamp.length; i++) {
+  if (sqClamp[i] !== -1) sqClampOk = false;
+}
+check('square duty 0% sits at -amp', sqClampOk);
+
 console.log('block chord keys:');
 const expectedKeys: Record<string, string> = {
   sineSource: 's',
+  squareSource: 'q',
   amModulator: 'a',
   resampler: 'r',
   add: 'a',

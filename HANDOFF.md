@@ -6,6 +6,21 @@ invariants, block registry, conventions). This file only records what an
 agent would otherwise have to re-discover by reading every source file.
 When you finish a session, update both files.
 
+## Session: square wave source
+
+- **New block `squareSource`** (`src/engine/blocks/squareSource.ts`): four
+  knob params mirroring the sine source (frequency log 10–50 kHz, amplitude
+  0–2 V, phase 0–360°) plus **duty cycle** (knob 0–100 %, default 50).
+  Waveform is two-level ±amp: `frac = (freq·i/Fs + phase/360) mod 1`,
+  sample = `frac < duty/100 ? amp : -amp` — phase 0° puts the rising edge
+  at t=0 (cycle starts high), phase 180° inverts polarity, duty 0 %/100 %
+  sit at −amp/+amp. No anti-aliasing (harmonics above Nyquist fold —
+  preview-grade, consistent with the resampler caveat).
+- Chord `s q` (key `q` in the `source` category). Appears in the Source
+  dropdown automatically via the registry.
+- Smoke +6 checks (registration, 50 %/25 % duty waveform, phase inversion,
+  duty 0 % clamp, chord key); **105 checks total**.
+
 ## Session: keyboard chords (add-block menus + view keys)
 
 Built the two-stage chord system from the open-items list (user-approved
@@ -468,7 +483,7 @@ the old `initial*` consts). Toolbar gained a **Reset** button (with a
 ```bash
 npm run lint                 # oxlint, must be clean (no comments in code)
 npm run build                # tsc -b && vite build
-npx -y tsx scripts/smoke.ts  # 99 checks must pass
+npx -y tsx scripts/smoke.ts  # 105 checks must pass
 ```
 
 After adding/changing a block or engine behavior: update `AGENTS.md` in the

@@ -1,4 +1,5 @@
 import './sineSource';
+import './squareSource';
 import './amModulator';
 import './resampler';
 import './add';

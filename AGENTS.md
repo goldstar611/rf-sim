@@ -122,6 +122,7 @@ sinks/plots.
 | type          | label        | category   | inputs             | outputs | params                                                            |
 | ------------- | ------------ | ---------- | ------------------ | ------- | ----------------------------------------------------------------- |
 | `sineSource`  | Sine Source  | `source`   | –                  | signal  | frequency (knob, 10–50000 Hz, log), amplitude (knob 0–2 V), phase (knob 0–360°) |
+| `squareSource` | Square Source | `source`   | –                  | signal  | frequency (knob, 10–50000 Hz, log), amplitude (knob 0–2 V), duty (knob 0–100 %), phase (knob 0–360°) |
 | `amModulator` | AM Modulator | `modulation`| carrier, message  | signal  | modulationIndex (knob 0–1.5, step 0.01), peakNormalize (checkbox, default off) |
 
 AM convention: **default is unnormalized** `y = A_c·(1 + μ·m)` — the message
@@ -218,8 +219,8 @@ still exits wire mode while a menu is open. Windows-style visibility:
 the chord letter in every label is underlined + accent-colored
 (`.key-underline`, colored via the category's `--cat`), with a `.key-cap`
 letter badge fallback when the letter isn't in the label. Current chords:
-`s s` sine, `m a` AM, `u r` resampler, `u a` add, `u f` FFT, `u i` IFFT,
-`g t` time graph, `g f` freq graph.
+`s s` sine, `s q` square, `m a` AM, `u r` resampler, `u a` add, `u f` FFT,
+`u i` IFFT, `g t` time graph, `g f` freq graph.
 
 **Expansion policy** — fit view is on `a` (not `f`) because `f` is
 reserved for the planned `filter` category. Planned categories and
