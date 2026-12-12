@@ -130,6 +130,7 @@ source's amplitude knob directly scales modulation depth (μ > 1 + amp > 1
 visibly overmodulates, which the 0–1.5 knob permits deliberately). The
 `peakNormalize` checkbox restores peak-normalized `y = A_c·(1 + μ·m/peak(m))`,
 which makes the message amplitude a no-op (depth set by μ alone).
+| `fmModulator` | FM Modulator | `modulation`| carrier, message  | signal  | deviation (knob 0–25000 Hz, step 10, default 5000) — frequency sensitivity k_f: peak deviation = k_f × peak\|m\| |
 | `resampler`   | Resampler    | `utility`  | signal             | signal  | –                                                                 |
 | `add`         | Add          | `utility`  | in A, in B (time)  | signal  | –                                                                 |
 
@@ -221,6 +222,18 @@ the chord letter in every label is underlined + accent-colored
 letter badge fallback when the letter isn't in the label. Current chords:
 `s s` sine, `s q` square, `m a` AM, `u r` resampler, `u a` add, `u f` FFT,
 `u i` IFFT, `g t` time graph, `g f` freq graph.
+
+FM convention: the block **regenerates** the carrier from the input signal —
+it estimates tone frequency (zero-crossing count over the window), amplitude
+(peak |carrier|), and initial phase (asin of the first sample, branch
+disambiguated with the second), then emits
+`y = A·sin(2π·f_c·t + φ₀ + 2π·k_f·∫m dt)` with a trapezoidal message
+integral. For bin-centered carriers (integer cycles per window, the common
+case) the estimates are exact and deviation 0 reproduces the carrier
+sample-for-sample; arbitrary carriers get ±½-cycle frequency error
+(±12.5 Hz at 20 ms) and non-tone carriers (noise, already-modulated
+signals) are not meaningful inputs. Output length is the shorter of the
+two inputs, rate follows the carrier.
 
 **Expansion policy** — fit view is on `a` (not `f`) because `f` is
 reserved for the planned `filter` category. Planned categories and

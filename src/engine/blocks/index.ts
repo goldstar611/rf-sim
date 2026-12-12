@@ -1,6 +1,7 @@
 import './sineSource';
 import './squareSource';
 import './amModulator';
+import './fmModulator';
 import './resampler';
 import './add';
 import './timeGraph';

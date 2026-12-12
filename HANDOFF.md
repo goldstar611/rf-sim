@@ -6,6 +6,28 @@ invariants, block registry, conventions). This file only records what an
 agent would otherwise have to re-discover by reading every source file.
 When you finish a session, update both files.
 
+## Session: FM modulator block
+
+- **New block `fmModulator`** (`src/engine/blocks/fmModulator.ts`,
+  category `modulation`, chord `m m` per the planned map): inputs
+  `carrier` + `message` (time), one knob — `deviation` 0–25000 Hz
+  (frequency sensitivity k_f; peak deviation = k_f × peak|m|). Carrier
+  frequency/amplitude/phase are taken from the carrier *input signal*
+  (estimated: zero-crossing count → f_c, peak |carrier| → A_c, asin of
+  first sample with branch disambiguated via the second sample → φ₀), so
+  there is no carrier-freq param to keep in sync — a dialog for extra
+  params was considered but unnecessary since everything fits knobs.
+  Output: `y = A·sin(2π·f_c·t + φ₀ + 2π·k_f·∫m dt)` with a trapezoidal
+  message integral; output length = shorter of the two inputs, rate
+  follows the carrier.
+- Precision caveat (documented in AGENTS.md): estimates are exact for
+  bin-centered carriers (integer cycles per window — the common case in
+  this sim); arbitrary carriers carry ±½-cycle error (±12.5 Hz at 20 ms),
+  and non-tone carriers are not meaningful inputs.
+- Smoke +6 checks (registration, deviation-0 ≡ carrier, closed-form match
+  at β=10 with 1 kHz/100 Hz tones, carrier phase 90° honored, missing
+  inputs → `{}`, chord key); **111 checks total**.
+
 ## Session: square wave source
 
 - **New block `squareSource`** (`src/engine/blocks/squareSource.ts`): four
@@ -483,7 +505,7 @@ the old `initial*` consts). Toolbar gained a **Reset** button (with a
 ```bash
 npm run lint                 # oxlint, must be clean (no comments in code)
 npm run build                # tsc -b && vite build
-npx -y tsx scripts/smoke.ts  # 105 checks must pass
+npx -y tsx scripts/smoke.ts  # 111 checks must pass
 ```
 
 After adding/changing a block or engine behavior: update `AGENTS.md` in the

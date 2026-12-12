@@ -604,6 +604,60 @@ check('round-trip: keeps boolean param', reparsed?.nodes[1].data.params.peakNorm
 check('round-trip: keeps string param', reparsed?.nodes[2].data.params.size === '2048');
 check('round-trip: maxIdCounter = 3', reparsed !== null && maxIdCounter(reparsed) === 3);
 
+console.log('FM modulator:');
+check('fmModulator registered', getBlock('fmModulator') !== undefined);
+function runFm(deviation: number, carrierPhase = 0): Float32Array {
+  const nodes: EngineNode[] = [
+    { id: 'c', type: 'sineSource', params: { ...defaultParams('sineSource'), phase: carrierPhase } },
+    { id: 'msg', type: 'sineSource', params: { ...defaultParams('sineSource'), frequency: 100 } },
+    { id: 'fm', type: 'fmModulator', params: { ...defaultParams('fmModulator'), deviation } },
+  ];
+  const edges: EngineEdge[] = [
+    { id: 'e1', source: 'c', sourceHandle: 'signal', target: 'fm', targetHandle: 'carrier' },
+    { id: 'e2', source: 'msg', sourceHandle: 'signal', target: 'fm', targetHandle: 'message' },
+  ];
+  return evaluate(nodes, edges, ctx).results.fm.signal.samples;
+}
+
+const carrierOnly = evaluate(
+  [{ id: 'c', type: 'sineSource', params: defaultParams('sineSource') }],
+  [],
+  ctx,
+).results.c.signal.samples;
+const fmZero = runFm(0);
+let fmZeroErr = 0;
+for (let i = 0; i < carrierOnly.length; i++) {
+  fmZeroErr = Math.max(fmZeroErr, Math.abs(fmZero[i] - carrierOnly[i]));
+}
+check('FM deviation 0 reproduces carrier', fmZeroErr < 1e-6, `maxErr=${fmZeroErr}`);
+
+const fmSig = runFm(1000);
+let fmErr = 0;
+for (let i = 0; i < fmSig.length; i++) {
+  const t = i / ctx.sampleRate;
+  const integral = (1 - Math.cos(2 * Math.PI * 100 * t)) / (2 * Math.PI * 100);
+  const expected = Math.sin(2 * Math.PI * 1000 * t + 2 * Math.PI * 1000 * integral);
+  fmErr = Math.max(fmErr, Math.abs(fmSig[i] - expected));
+}
+check('FM samples match closed form (beta=10)', fmErr < 1e-3, `maxErr=${fmErr}`);
+
+const fm90 = runFm(1000, 90);
+let fm90Err = 0;
+for (let i = 0; i < fm90.length; i++) {
+  const t = i / ctx.sampleRate;
+  const integral = (1 - Math.cos(2 * Math.PI * 100 * t)) / (2 * Math.PI * 100);
+  const expected = Math.sin(2 * Math.PI * 1000 * t + Math.PI / 2 + 2 * Math.PI * 1000 * integral);
+  fm90Err = Math.max(fm90Err, Math.abs(fm90[i] - expected));
+}
+check('FM honors carrier phase 90°', fm90Err < 1e-3, `maxErr=${fm90Err}`);
+
+const fmPartial = evaluate(
+  [{ id: 'fm', type: 'fmModulator', params: defaultParams('fmModulator') }],
+  [],
+  ctx,
+).results.fm;
+check('FM missing inputs returns {}', fmPartial !== undefined && Object.keys(fmPartial).length === 0);
+
 console.log('square source:');
 check('squareSource registered', getBlock('squareSource') !== undefined);
 const squareNodes: EngineNode[] = [
@@ -657,6 +711,7 @@ const expectedKeys: Record<string, string> = {
   sineSource: 's',
   squareSource: 'q',
   amModulator: 'a',
+  fmModulator: 'm',
   resampler: 'r',
   add: 'a',
   fft: 'f',
