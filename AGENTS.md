@@ -123,13 +123,18 @@ sinks/plots.
 | ------------- | ------------ | ---------- | ------------------ | ------- | ----------------------------------------------------------------- |
 | `sineSource`  | Sine Source  | `source`   | –                  | signal  | frequency (knob, 10–50000 Hz, log), amplitude (knob 0–2 V), phase (knob 0–360°) |
 | `squareSource` | Square Source | `source`   | –                  | signal  | frequency (knob, 10–50000 Hz, log), amplitude (knob 0–2 V), duty (knob 0–100 %), phase (knob 0–360°) |
-| `amModulator` | AM Modulator | `modulation`| carrier, message  | signal  | modulationIndex (knob 0–1.5, step 0.01), peakNormalize (checkbox, default off) |
+| `amModulator` | AM Modulator | `modulation`| carrier, message  | signal  | modulationIndex (knob 0–1.5, step 0.01), peakNormalize (checkbox, default off), suppressedCarrier (checkbox, default off) |
 
 AM convention: **default is unnormalized** `y = A_c·(1 + μ·m)` — the message
 source's amplitude knob directly scales modulation depth (μ > 1 + amp > 1
 visibly overmodulates, which the 0–1.5 knob permits deliberately). The
 `peakNormalize` checkbox restores peak-normalized `y = A_c·(1 + μ·m/peak(m))`,
-which makes the message amplitude a no-op (depth set by μ alone).
+which makes the message amplitude a no-op (depth set by μ alone). The
+`suppressedCarrier` checkbox switches to DSB-SC: `y = carrier·(μ·m/norm)`
+(same `norm` as above) — the `1 +` carrier term is dropped, so μ and
+peakNormalize keep their roles but act as pure gain/normalization on the
+message product; μ=1, normalize off gives the unity product
+`carrier·m`.
 | `fmModulator` | FM Modulator | `modulation`| carrier, message  | signal  | deviation (knob 0–25000 Hz, step 10, default 5000) — frequency sensitivity k_f: peak deviation = k_f × peak\|m\| |
 | `resampler`   | Resampler    | `utility`  | signal             | signal  | –                                                                 |
 | `add`         | Add          | `utility`  | in A, in B (time)  | signal  | –                                                                 |

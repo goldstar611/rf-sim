@@ -111,6 +111,46 @@ for (let i = 0; i < (amRaw?.length ?? 0); i++) {
 check('checkbox off: peak ~1.4 (half-depth)', Math.abs(rawPeak - 1.4) < 0.02, `got ${rawPeak.toFixed(4)}`);
 check('checkbox on: peak ~1.8 (amplitude is no-op)', Math.abs(normPeak - 1.8) < 0.02, `got ${normPeak.toFixed(4)}`);
 
+console.log('AM suppressed carrier (DSB-SC):');
+const dsbNodes: EngineNode[] = [
+  { id: 'carrier', type: 'sineSource', params: defaultParams('sineSource') },
+  { id: 'message', type: 'sineSource', params: { ...defaultParams('sineSource'), frequency: 100, amplitude: 0.5 } },
+  { id: 'am-dsb', type: 'amModulator', params: { ...defaultParams('amModulator'), suppressedCarrier: true } },
+  { id: 'am-dsb-norm', type: 'amModulator', params: { ...defaultParams('amModulator'), suppressedCarrier: true, peakNormalize: true } },
+];
+const dsbEdges: EngineEdge[] = [
+  { id: 'd1', source: 'carrier', sourceHandle: 'signal', target: 'am-dsb', targetHandle: 'carrier' },
+  { id: 'd2', source: 'message', sourceHandle: 'signal', target: 'am-dsb', targetHandle: 'message' },
+  { id: 'd3', source: 'carrier', sourceHandle: 'signal', target: 'am-dsb-norm', targetHandle: 'carrier' },
+  { id: 'd4', source: 'message', sourceHandle: 'signal', target: 'am-dsb-norm', targetHandle: 'message' },
+];
+const dsbEval = evaluate(dsbNodes, dsbEdges, ctx);
+check('DSB-SC graphs no errors', Object.keys(dsbEval.errors).length === 0, JSON.stringify(dsbEval.errors));
+const dsb = dsbEval.results['am-dsb']?.signal?.samples;
+let dsbDev = 0;
+if (dsb) {
+  for (let i = 0; i < dsb.length; i++) {
+    const t = i / ctx.sampleRate;
+    dsbDev = Math.max(dsbDev, Math.abs(dsb[i] - Math.sin(2 * Math.PI * 1000 * t) * (0.8 * 0.5 * Math.sin(2 * Math.PI * 100 * t))));
+  }
+}
+check('DSB-SC samples match mu*m*c (no 1+ term)', dsbDev < 1e-5, `maxDev=${dsbDev}`);
+const dsbNorm = dsbEval.results['am-dsb-norm']?.signal?.samples;
+let dsbNormDev = 0;
+if (dsbNorm) {
+  for (let i = 0; i < dsbNorm.length; i++) {
+    const t = i / ctx.sampleRate;
+    dsbNormDev = Math.max(dsbNormDev, Math.abs(dsbNorm[i] - Math.sin(2 * Math.PI * 1000 * t) * (0.8 * Math.sin(2 * Math.PI * 100 * t))));
+  }
+}
+check('DSB-SC normalized scales by mu*m/peak(m)', dsbNormDev < 1e-5, `maxDev=${dsbNormDev}`);
+let dsbMean = 0;
+if (dsb) {
+  for (let i = 0; i < dsb.length; i++) dsbMean += dsb[i];
+  dsbMean /= dsb.length;
+}
+check('DSB-SC mean ~0 (carrier suppressed)', Math.abs(dsbMean) < 0.01, `mean=${dsbMean.toFixed(4)}`);
+
 console.log('cycle detection:');
 const cyclicEdges: EngineEdge[] = [
   ...edges,

@@ -6,6 +6,18 @@ invariants, block registry, conventions). This file only records what an
 agent would otherwise have to re-discover by reading every source file.
 When you finish a session, update both files.
 
+## Session: AM suppressed carrier (DSB-SC)
+
+- **`amModulator` gains a `suppressedCarrier` checkbox** (default off):
+  on, the block emits DSB-SC `y = carrier·(μ·m/norm)` — the `1 +` carrier
+  term is dropped, the carrier line disappears from the spectrum (mean ~0,
+  envelope inverts at message zero crossings). μ and peakNormalize keep
+  their roles as pure gain/normalization on the message product (μ=1,
+  normalize off → unity product `carrier·m`); normalization still makes
+  the message amplitude knob a no-op.
+- Smoke +4 checks (product formula without `1+`, normalized variant
+  scaling, mean ~0, no errors); **115 checks total**.
+
 ## Session: FM modulator block
 
 - **New block `fmModulator`** (`src/engine/blocks/fmModulator.ts`,
@@ -505,7 +517,7 @@ the old `initial*` consts). Toolbar gained a **Reset** button (with a
 ```bash
 npm run lint                 # oxlint, must be clean (no comments in code)
 npm run build                # tsc -b && vite build
-npx -y tsx scripts/smoke.ts  # 111 checks must pass
+npx -y tsx scripts/smoke.ts  # 115 checks must pass
 ```
 
 After adding/changing a block or engine behavior: update `AGENTS.md` in the
