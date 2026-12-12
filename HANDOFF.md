@@ -6,6 +6,28 @@ invariants, block registry, conventions). This file only records what an
 agent would otherwise have to re-discover by reading every source file.
 When you finish a session, update both files.
 
+## Session: AWGN noise source (noise category)
+
+- **New block `noiseSource`** (`src/engine/blocks/noiseSource.ts`, label
+  "AWGN Source", pure source: no inputs, one time output `signal`): white
+  Gaussian noise via Box-Muller over a seeded mulberry32 PRNG — `u1` clamped
+  to 1e-12 so `Math.log(0)` never fires, pairs generated cos/sin per two
+  samples (odd n handled by dropping the second half). Determinism required
+  and smoke-tested: identical params → identical buffers; different `seed` →
+  different buffers. `sigma` (knob 0–2 V, default 0.3) is the noise std-dev;
+  clamped to ≥ 0 and **sigma 0 short-circuits to an exact all-zero
+  Float32Array** (no PRNG work). `seed` is the first `kind: 'number'` param
+  in the registry (default 1, integer step 1). Stats at seed 1, sigma 0.3,
+  N=2000: mean ≈ −0.002, std ≈ 0.304.
+- **New `noise` category** (third added, after `filter`): `BlockCategory`
+  union + `CATEGORY_ORDER` (between `modulation` and `utility`) +
+  `CATEGORY_KEYS` (`n`) + `--cat-noise` CSS. **Accent green is `#4ade80`,
+  NOT the spec'd `#34d399`** — that hex is already `--cat-source`; green
+  family kept as requested.
+- Smoke +11 checks (registration, 2 chord keys incl. the previously missing
+  `lowpassFilter: 'l'`, determinism, seed variance, sigma-0 zeros, mean,
+  stddev, sine+noise→add→timeGraph graph); **144 checks total**.
+
 ## Session: frozen Y axis in manual plot mode
 
 - **Y autoscale now freezes when autoscale is off** (both `TimePlot` and
@@ -26,7 +48,7 @@ When you finish a session, update both files.
   `sanitizePlot` keeps booleans and drops inverted/non-finite Y pairs
   (old docs unaffected, no version bump).
 - Smoke +3 checks (round-trip of frozen Y, inverted pair dropped,
-  non-finite pair dropped); **133 checks total**.
+  non-finite pair dropped); **144 checks total**.
 
 ## Session: lowpass filter block (filter category)
 
@@ -567,7 +589,7 @@ the old `initial*` consts). Toolbar gained a **Reset** button (with a
 ```bash
 npm run lint                 # oxlint, must be clean (no comments in code)
 npm run build                # tsc -b && vite build
-npx -y tsx scripts/smoke.ts  # 133 checks must pass
+npx -y tsx scripts/smoke.ts  # 144 checks must pass
 ```
 
 After adding/changing a block or engine behavior: update `AGENTS.md` in the

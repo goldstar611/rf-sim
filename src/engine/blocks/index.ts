@@ -2,6 +2,7 @@ import './sineSource';
 import './squareSource';
 import './amModulator';
 import './fmModulator';
+import './noiseSource';
 import './resampler';
 import './add';
 import './gain';

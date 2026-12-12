@@ -44,7 +44,7 @@ export interface EngineContext {
   duration: number;
 }
 
-export type BlockCategory = 'source' | 'modulation' | 'utility' | 'filter' | 'graph';
+export type BlockCategory = 'source' | 'modulation' | 'utility' | 'filter' | 'noise' | 'graph';
 
 export interface BlockDef {
   type: string;

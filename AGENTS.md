@@ -136,6 +136,7 @@ peakNormalize keep their roles but act as pure gain/normalization on the
 message product; μ=1, normalize off gives the unity product
 `carrier·m`.
 | `fmModulator` | FM Modulator | `modulation`| carrier, message  | signal  | deviation (knob 0–25000 Hz, step 10, default 5000) — frequency sensitivity k_f: peak deviation = k_f × peak\|m\| |
+| `noiseSource` | AWGN Source  | `noise`    | –                  | signal  | sigma (knob 0–2 V, step 0.01, default 0.3), seed (number, integer step 1, default 1) |
 | `resampler`   | Resampler    | `utility`  | signal             | signal  | –                                                                 |
 | `add`         | Add          | `utility`  | in A, in B (time)  | signal  | –                                                                 |
 | `multiply`    | Multiply     | `utility`  | in A, in B (time)  | signal  | –                                                                 |
@@ -222,7 +223,8 @@ future presets.
 **Two-stage add-block chords** (Toolbar.tsx owns the handler; the open
 dropdown is the pending-chord indicator): the first key is a category
 prefix — `CATEGORY_KEYS` in Toolbar.tsx maps `source`→`s`,
-`modulation`→`m`, `utility`→`u`, `graph`→`g` (category renamed from
+`modulation`→`m`, `noise`→`n`, `utility`→`u`, `filter`→`f`, `graph`→`g`
+(category renamed from
 `sink` so `g` reads as graph) — and it **opens that category's dropdown**
 as immediate visible feedback. The second key is the block's
 `BlockDef.key` letter (explicit; `registerBlock` throws on a duplicate key
@@ -240,7 +242,8 @@ the chord letter in every label is underlined + accent-colored
 letter badge fallback when the letter isn't in the label. Current chords:
 `s s` sine, `s q` square, `m a` AM, `u r` resampler, `u a` add, `u f` FFT,
 `u i` IFFT, `g t` time graph, `g f` freq graph, `u m` multiply, `u g` gain,
-`f l` lowpass filter (first `filter`-category block; category accent red).
+`f l` lowpass filter (first `filter`-category block; category accent red),
+`n a` noise (first `noise`-category block; category accent green).
 
 FM convention: the block **regenerates** the carrier from the input signal —
 it estimates tone frequency (zero-crossing count over the window), amplitude
@@ -254,13 +257,24 @@ sample-for-sample; arbitrary carriers get ±½-cycle frequency error
 signals) are not meaningful inputs. Output length is the shorter of the
 two inputs, rate follows the carrier.
 
-**Expansion policy** — fit view is on `a` (not `f`) because `f` is
-reserved for the planned `filter` category. Planned categories and
+AWGN convention: `noiseSource` generates white Gaussian noise via the
+Box-Muller transform over a seeded mulberry32 PRNG (seeded from the integer
+`seed` param), so the same seed always produces the identical sample buffer —
+deterministic across evaluations. `sigma` is the noise standard deviation in
+volts (knob 0–2 V, default 0.3); coerced values are clamped to ≥ 0 and a
+sigma of exactly 0 short-circuits to an all-zero Float32Array (no PRNG work,
+exact zeros rather than float coincidence). n = `Math.round(Fs·duration)`,
+rate/duration per the engine contract; a pure source (no inputs).
+
+**Expansion policy** — fit view is on `a` (not `f`) because `f` belongs to
+the `filter` category. Planned categories and
 prefixes (registry-derived, so dropdowns appear automatically; only
 `--cat-<name>` CSS and the `BlockCategory` union need adding):
-`noise`→`n`, `filter`→`f`, `channel`→`c`, `sync`→`y`. Planned block
-letters: noise `n a` AWGN / `n p` pink / `n b` brown; digital modulation
-as **separate blocks** (user decision) — `m p` PSK, `m q` QAM, `m f` FSK,
+`channel`→`c`, `sync`→`y` (the `noise`→`n` and `filter`→`f` categories now
+exist). Planned block
+letters: noise `n p` pink / `n b` brown (AWGN `n a` shipped); digital
+modulation as **separate blocks** (user decision) — `m p` PSK, `m q` QAM,
+`m f` FSK,
 `m o` OFDM (analog FM would take `m m`); filters `f l` lowpass / `f h`
 highpass / `f b` bandpass / `f n` notch / `f r` FIR; channel `c a` AWGN /
 `c r` Rayleigh / `c i` Rician / `c m` multipath / `c f` CFO / `c p` phase

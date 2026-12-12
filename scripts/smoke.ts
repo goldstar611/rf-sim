@@ -878,6 +878,60 @@ for (let i = 0; i < sqClamp.length; i++) {
 }
 check('square duty 0% sits at -amp', sqClampOk);
 
+console.log('AWGN noise source:');
+check('noiseSource registered', getBlock('noiseSource') !== undefined);
+const noiseDef = getBlock('noiseSource')!;
+const noiseParams = (sigma: number, seed: number) => ({ ...defaultParams('noiseSource'), sigma, seed });
+const noiseA = noiseDef.process({}, noiseParams(0.3, 1), ctx).signal;
+const noiseB = noiseDef.process({}, noiseParams(0.3, 1), ctx).signal;
+const noiseC = noiseDef.process({}, noiseParams(0.3, 2), ctx).signal;
+const sigA = noiseA && !isSpectrum(noiseA) ? noiseA.samples : undefined;
+const sigB = noiseB && !isSpectrum(noiseB) ? noiseB.samples : undefined;
+const sigC = noiseC && !isSpectrum(noiseC) ? noiseC.samples : undefined;
+check('AWGN output length = 2000', sigA?.length === 2000);
+check('AWGN deterministic for identical params', (() => {
+  if (!sigA || !sigB) return false;
+  for (let i = 0; i < sigA.length; i++) if (sigA[i] !== sigB[i]) return false;
+  return true;
+})());
+check('AWGN different seeds produce different buffers', (() => {
+  if (!sigA || !sigC) return false;
+  for (let i = 0; i < sigA.length; i++) if (sigA[i] !== sigC[i]) return true;
+  return false;
+})());
+const noiseZero = noiseDef.process({}, noiseParams(0, 1), ctx).signal;
+const sigZero = noiseZero && !isSpectrum(noiseZero) ? noiseZero.samples : undefined;
+let zeroOk = sigZero?.length === 2000;
+if (sigZero) {
+  for (let i = 0; i < sigZero.length; i++) if (sigZero[i] !== 0) zeroOk = false;
+}
+check('AWGN sigma 0 produces all-zero samples', zeroOk === true);
+let noiseMean = 0;
+let noiseStd = 0;
+if (sigA) {
+  for (let i = 0; i < sigA.length; i++) noiseMean += sigA[i];
+  noiseMean /= sigA.length;
+  for (let i = 0; i < sigA.length; i++) noiseStd += (sigA[i] - noiseMean) ** 2;
+  noiseStd = Math.sqrt(noiseStd / sigA.length);
+}
+check('AWGN sample mean ~0 (sigma 0.3)', Math.abs(noiseMean) < 0.05, `mean=${noiseMean.toFixed(4)}`);
+check('AWGN sample stddev ~0.3 (sigma 0.3)', Math.abs(noiseStd - 0.3) < 0.05, `std=${noiseStd.toFixed(4)}`);
+
+const noiseNodes: EngineNode[] = [
+  { id: 'tone', type: 'sineSource', params: defaultParams('sineSource') },
+  { id: 'noise', type: 'noiseSource', params: defaultParams('noiseSource') },
+  { id: 'sum', type: 'add', params: {} },
+  { id: 'graph', type: 'timeGraph', params: {} },
+];
+const noiseEdges: EngineEdge[] = [
+  { id: 'nw1', source: 'tone', sourceHandle: 'signal', target: 'sum', targetHandle: 'a' },
+  { id: 'nw2', source: 'noise', sourceHandle: 'signal', target: 'sum', targetHandle: 'b' },
+  { id: 'nw3', source: 'sum', sourceHandle: 'signal', target: 'graph', targetHandle: 'signal' },
+];
+const noiseEval = evaluate(noiseNodes, noiseEdges, ctx);
+check('noise graph no errors', Object.keys(noiseEval.errors).length === 0, JSON.stringify(noiseEval.errors));
+check('noise graph output length = 2000', noiseEval.results.sum?.signal?.samples.length === 2000);
+
 console.log('block chord keys:');
 const expectedKeys: Record<string, string> = {
   sineSource: 's',
@@ -892,6 +946,8 @@ const expectedKeys: Record<string, string> = {
   ifft: 'i',
   timeGraph: 't',
   freqGraph: 'f',
+  lowpassFilter: 'l',
+  noiseSource: 'a',
 };
 for (const [type, key] of Object.entries(expectedKeys)) {
   check(`key '${key}' on ${type}`, getBlock(type)?.key === key);
