@@ -6,6 +6,22 @@ invariants, block registry, conventions). This file only records what an
 agent would otherwise have to re-discover by reading every source file.
 When you finish a session, update both files.
 
+## Session: lowpass filter block (filter category)
+
+- **First `filter`-category block: `lowpassFilter`** (chord `f l`, red
+  accent `--cat-filter`): windowed-sinc FIR with `cutoff` (log knob
+  50–25000 Hz), `taps` (odd 7–127), `window` (rectangular/hann/
+  blackmanHarris). Taps normalized to unity DC gain and convolved
+  **centered** ('same', zero-padded edges) → zero group delay; edge
+  transients only. `cutoff ≥ Nyquist` is a passthrough copy; even taps
+  round up; unknown window falls back to rectangular.
+- New category plumbing: `BlockCategory` union + `CATEGORY_ORDER`/
+  `CATEGORY_KEYS` (f) + `--cat-filter` CSS — this is the template for
+  future categories (`noise` `n`, `channel` `c`, `sync` `y`).
+- Smoke +7 checks (registration, passband ripple, 5× stopband
+  attenuation, DC gain, Nyquist passthrough, partial graph); **130
+  checks total**.
+
 ## Session: multiply + gain utility blocks
 
 - **New `multiply` block** (`u m`): sample-wise product of two time inputs,
@@ -529,7 +545,7 @@ the old `initial*` consts). Toolbar gained a **Reset** button (with a
 ```bash
 npm run lint                 # oxlint, must be clean (no comments in code)
 npm run build                # tsc -b && vite build
-npx -y tsx scripts/smoke.ts  # 123 checks must pass
+npx -y tsx scripts/smoke.ts  # 130 checks must pass
 ```
 
 After adding/changing a block or engine behavior: update `AGENTS.md` in the

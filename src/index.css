@@ -10,6 +10,7 @@
   --cat-modulation: #fbbf24;
   --cat-graph: #22d3ee;
   --cat-utility: #a78bfa;
+  --cat-filter: #f87171;
   --dom-time: #4c8dff;
   --dom-freq: #fb923c;
 }
@@ -169,6 +170,10 @@ body {
   border-color: var(--cat-utility);
 }
 
+.tbtn.cat-filter:hover {
+  border-color: var(--cat-filter);
+}
+
 .tdrop {
   position: relative;
 }
@@ -259,6 +264,10 @@ body {
 
 .cat-utility {
   --cat: var(--cat-utility);
+}
+
+.cat-filter {
+  --cat: var(--cat-filter);
 }
 
 .block-node {

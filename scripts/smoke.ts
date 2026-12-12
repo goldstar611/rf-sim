@@ -735,6 +735,58 @@ check('gain 6 dB scales by 10^(6/20)', g6Dev < 1e-5, `maxDev=${g6Dev}`);
 const gPartial = evaluate([{ id: 'g0', type: 'gain', params: defaultParams('gain') }], [], ctx).results.g0;
 check('gain missing input returns {}', gPartial !== undefined && Object.keys(gPartial).length === 0);
 
+console.log('lowpass filter:');
+check('lowpassFilter registered', getBlock('lowpassFilter') !== undefined);
+const lpNodes: EngineNode[] = [
+  { id: 'c', type: 'sineSource', params: { ...defaultParams('sineSource'), frequency: 500 } },
+  { id: 'h', type: 'sineSource', params: { ...defaultParams('sineSource'), frequency: 20000 } },
+  { id: 'add', type: 'add', params: {} },
+  { id: 'lp', type: 'lowpassFilter', params: { ...defaultParams('lowpassFilter'), cutoff: 4000, taps: 63, window: 'hann' } },
+];
+const lpEdges: EngineEdge[] = [
+  { id: 'l1', source: 'c', sourceHandle: 'signal', target: 'add', targetHandle: 'a' },
+  { id: 'l2', source: 'h', sourceHandle: 'signal', target: 'add', targetHandle: 'b' },
+  { id: 'l3', source: 'add', sourceHandle: 'signal', target: 'lp', targetHandle: 'in' },
+];
+const lpEval = evaluate(lpNodes, lpEdges, ctx);
+check('lowpass graph no errors', Object.keys(lpEval.errors).length === 0, JSON.stringify(lpEval.errors));
+const lpOut = lpEval.results.lp?.signal?.samples;
+let lpPassDev = 0;
+let lpStopPeak = 0;
+const edgeN = 200;
+if (lpOut) {
+  for (let i = edgeN; i < lpOut.length - edgeN; i++) {
+    const t = i / ctx.sampleRate;
+    const residual = Math.abs(lpOut[i] - Math.sin(2 * Math.PI * 500 * t));
+    lpPassDev = Math.max(lpPassDev, residual);
+    lpStopPeak = Math.max(lpStopPeak, residual);
+  }
+}
+check('lowpass: 500 Hz tone in passband preserved (amp ~1, tol 0.05)', lpPassDev < 0.05, `maxDev=${lpPassDev}`);
+check('lowpass: 20 kHz tone (5x cutoff) attenuated < 5%', lpStopPeak < 0.05, `peak=${lpStopPeak}`);
+const lpDirect = getBlock('lowpassFilter')!.process(
+  { in: { samples: new Float32Array(2000).fill(1), sampleRate: 100000, duration: 0.02 } },
+  { ...defaultParams('lowpassFilter'), cutoff: 4000 },
+  ctx,
+);
+const dcSig = lpDirect.signal && !isSpectrum(lpDirect.signal) ? lpDirect.signal.samples : undefined;
+let dcDev = 0;
+if (dcSig) {
+  for (let i = 300; i < dcSig.length - 300; i++) dcDev = Math.max(dcDev, Math.abs(dcSig[i] - 1));
+}
+check('lowpass: DC gain ~1 in steady state', dcDev < 0.01, `maxDev=${dcDev}`);
+check('lowpass: cutoff >= Nyquist is passthrough', (() => {
+  const out = getBlock('lowpassFilter')!.process(
+    { in: { samples: new Float32Array([1, 2, 3, 4, 5, 6, 7]), sampleRate: 100000, duration: 7e-5 } },
+    { ...defaultParams('lowpassFilter'), cutoff: 60000 },
+    ctx,
+  );
+  const s = out.signal && !isSpectrum(out.signal) ? out.signal.samples : undefined;
+  return !!s && s.length === 7 && s[0] === 1 && s[6] === 7;
+})());
+const lpPartial = evaluate([{ id: 'lp0', type: 'lowpassFilter', params: defaultParams('lowpassFilter') }], [], ctx).results.lp0;
+check('lowpass missing input returns {}', lpPartial !== undefined && Object.keys(lpPartial).length === 0);
+
 console.log('square source:');
 check('squareSource registered', getBlock('squareSource') !== undefined);
 const squareNodes: EngineNode[] = [

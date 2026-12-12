@@ -140,6 +140,7 @@ message product; μ=1, normalize off gives the unity product
 | `add`         | Add          | `utility`  | in A, in B (time)  | signal  | –                                                                 |
 | `multiply`    | Multiply     | `utility`  | in A, in B (time)  | signal  | –                                                                 |
 | `gain`        | Gain         | `utility`  | in (time)          | signal  | gainDb (knob −60…+60 dB, step 0.5) — linear factor 10^(dB/20)     |
+| `lowpassFilter` | Lowpass Filter | `filter` | in (time)        | signal  | cutoff (knob 50–25000 Hz, log, default 4000), taps (knob 7–127 odd, default 31), window (select rectangular/hann/blackmanHarris, default hann) |
 
 The `add` block sums two time-domain signals sample-wise (same convention as
 other multi-input blocks: output length is the shorter of the two inputs,
@@ -149,6 +150,13 @@ chaining two `add` blocks. The `multiply` block is the sample-wise product
 with the same length/rate/partial conventions (e.g. for coherent DSB-SC
 detection ahead of a future lowpass filter); `gain` applies a linear factor
 `10^(gainDb/20)` to its single input.
+
+`lowpassFilter` is a windowed-sinc FIR: taps `h[k] = 2·fc/Fs·sinc(2·fc/Fs·(k−M))·w[k]`
+normalized to unity DC gain (Σh = 1), convolved **centered** ('same', zero
+padding past the edges) so there is no group delay — edge transients are the
+only artifact of the finite window. `cutoff ≥ Nyquist` short-circuits to a
+passthrough copy. `taps` is forced odd within 7–127 (even rounds up);
+unknown `window` values fall back to rectangular (same pattern as `fft`).
 | `fft`         | FFT          | `utility`  | signal (time)      | spectrum (freq) | size (select 256–8192, powers of two, default 1024); window (select rectangular/hann/blackmanHarris, default rectangular) |
 | `ifft`        | IFFT         | `utility`  | spectrum (freq)    | signal (time)   | –                                                          |
 | `timeGraph`   | Time Graph   | `graph`    | signal             | –       | – (renders `TimePlot`)                                             |
@@ -231,7 +239,8 @@ the chord letter in every label is underlined + accent-colored
 (`.key-underline`, colored via the category's `--cat`), with a `.key-cap`
 letter badge fallback when the letter isn't in the label. Current chords:
 `s s` sine, `s q` square, `m a` AM, `u r` resampler, `u a` add, `u f` FFT,
-`u i` IFFT, `g t` time graph, `g f` freq graph, `u m` multiply, `u g` gain.
+`u i` IFFT, `g t` time graph, `g f` freq graph, `u m` multiply, `u g` gain,
+`f l` lowpass filter (first `filter`-category block; category accent red).
 
 FM convention: the block **regenerates** the carrier from the input signal —
 it estimates tone frequency (zero-crossing count over the window), amplitude

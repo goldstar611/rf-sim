@@ -5,6 +5,7 @@ import './fmModulator';
 import './resampler';
 import './add';
 import './gain';
+import './lowpassFilter';
 import './multiply';
 import './timeGraph';
 import './fft';
