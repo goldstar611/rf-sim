@@ -14,6 +14,14 @@ function fftSize(params: Record<string, ParamValue>): number {
   return v;
 }
 
+function hannWindow(n: number): Float32Array {
+  const w = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    w[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (n - 1)));
+  }
+  return w;
+}
+
 const fft: BlockDef = {
   type: 'fft',
   label: 'FFT',
@@ -31,6 +39,16 @@ const fft: BlockDef = {
         label: String(n),
       })),
     },
+    {
+      key: 'window',
+      label: 'Window',
+      kind: 'select',
+      default: 'rectangular',
+      options: [
+        { value: 'rectangular', label: 'None' },
+        { value: 'hann', label: 'Hann' },
+      ],
+    },
   ],
   process(
     inputs: Record<string, EdgeSignal | undefined>,
@@ -40,10 +58,23 @@ const fft: BlockDef = {
     const sig = inputs.signal;
     if (!sig || isSpectrum(sig)) return {};
     const size = fftSize(params);
+    const windowed = params.window === 'hann';
     const reim = new Float32Array(size * 2);
     const samples = sig.samples;
     const n = Math.min(size, samples.length);
-    for (let i = 0; i < n; i++) reim[i * 2] = samples[i];
+    let gain = 1;
+    if (windowed && n > 1) {
+      const w = hannWindow(n);
+      let sum = 0;
+      for (let i = 0; i < n; i++) {
+        reim[i * 2] = samples[i] * w[i];
+        sum += w[i];
+      }
+      gain = sum / n;
+      for (let i = 0; i < n; i++) reim[i * 2] /= gain;
+    } else {
+      for (let i = 0; i < n; i++) reim[i * 2] = samples[i];
+    }
     fftInPlace(reim, -1);
     return { spectrum: { bins: reim, fftSize: size, sampleRate: sig.sampleRate } };
   },

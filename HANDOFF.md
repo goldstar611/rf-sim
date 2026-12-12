@@ -6,10 +6,33 @@ invariants, block registry, conventions). This file only records what an
 agent would otherwise have to re-discover by reading every source file.
 When you finish a session, update both files.
 
+## Session: Hann window on the FFT block
+
+User request (first open item from the list). New `window` select param on
+the `fft` block (`rectangular` default / `hann`), same fallback pattern as
+`size`: unknown values → rectangular, missing param (old saved graphs) →
+default. Implementation in `fft.ts`:
+- `hannWindow(n)` builds the symmetric Hann window (`2πi/(n-1)`) over
+  over the *actual* sample count `n = min(size, samples.length)` — windowing
+  happens before zero-padding, never over the padded length.
+- Windowed samples are divided by the window's **coherent gain** (mean of
+  the applied window, `sum(w)/n`) so a bin-centered tone keeps the same
+  calibrated peak magnitude as rectangular (amplitude A → 0.5 peak bin).
+  This is the design choice that keeps Freq Graph amplitude readouts
+  comparable across windows.
+- Known visual side effect (documented in AGENTS.md): even a bin-centered
+  tone spreads ±1 bin under Hann (main-lobe width) — not a bug.
+Smoke: +7 checks (coherent-tone calibration with Hann, leakage comparison
+rect vs hann on a fractional-bin tone outside bins 7–14 — hann sidelobe RMS
+< rect/10 and < 0.01 — and invalid `window` falling back to rectangular);
+73 checks total. Blackman-Harris stays on the open-items list. Cosmetic:
+the rectangular option displays as **"None"** (select box is 84 px, too
+narrow for "Rectangular"); the stored value is still `rectangular`.
+
 ## State of the project
 
 Stable and verified: `npm run lint` clean, `npm run build` succeeds,
-`npx -y tsx scripts/smoke.ts` passes all 66 checks. Git repo initialized on
+`npx -y tsx scripts/smoke.ts` passes all 73 checks. Git repo initialized on
 branch `master` with root commit `ac6670f` (initial import of all sources;
 `dist/` and `node_modules/` are gitignored). `dist/` in the tree is current
 (contains the frequency-domain blocks, toolbar dropdowns, FrequencyPlot zoom,
@@ -296,10 +319,12 @@ the old `initial*` consts). Toolbar gained a **Reset** button (with a
 
 ## Known open items (minor, all cosmetic or future-proofing)
 
-- **No window functions**: FFT is rectangular only. User wants Blackman-Harris
-  "maybe later" (Hann/Blackman also plausible). Window would apply inside the
-  `fft` block before the transform; magnitude normalization per window is the
-  design question (coherent gain vs noise bandwidth).
+- **Window functions**: the `fft` block has a `window` select
+  (rectangular/hann, default rectangular). Hann is applied over the actual
+  samples before zero-padding and divided by its coherent gain (mean) so
+  bin-centered tone amplitudes stay calibrated; a bin-centered tone spreads
+  ±1 bin under Hann (main-lobe width) — expected. Blackman-Harris remains a
+  planned follow-up.
 - **fftshift + complex time domain deferred** (user-agreed): display is
   0…Fs/2, lossless for real signals. OFDM-style complex (I/Q) signals need a
   complex time-domain `Signal` variant plus fftshift display. `Spectrum` bins
@@ -324,6 +349,13 @@ the old `initial*` consts). Toolbar gained a **Reset** button (with a
   `parseDoc`). Nothing pending on this thread.
 - **`num()` clamping**: blocks fall back to defaults on NaN but do not clamp
   out-of-range values (knob UI clamps, direct param writes could bypass).
+- **Key chords for adding blocks (planned, user-requested)**: two-stage
+  shortcuts to add blocks from the keyboard, e.g. press `G` then `T` for a
+  time graph, `G` + `F` for freq graph, `S` + `S` for sine source. Needs a
+  small keymap (registry-derived category letter + block letter), a pending
+  first-key state with a brief timeout/Escape cancel, and a toast or hint
+  showing the pending prefix. Must not collide with the existing `w` wire
+  toggle or typing in inputs (`nodrag` fields).
 
 ## Environment quirks that cost us time
 
@@ -343,7 +375,7 @@ the old `initial*` consts). Toolbar gained a **Reset** button (with a
 ```bash
 npm run lint                 # oxlint, must be clean (no comments in code)
 npm run build                # tsc -b && vite build
-npx -y tsx scripts/smoke.ts  # 66 checks must pass
+npx -y tsx scripts/smoke.ts  # 73 checks must pass
 ```
 
 After adding/changing a block or engine behavior: update `AGENTS.md` in the
