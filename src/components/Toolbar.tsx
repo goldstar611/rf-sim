@@ -132,9 +132,9 @@ export function Toolbar() {
   }, [open, add, blocks]);
 
   useEffect(() => {
-    setChordPending(keyOpen);
+    setChordPending(open !== null);
     return () => setChordPending(false);
-  }, [keyOpen]);
+  }, [open]);
 
   useEffect(() => {
     if (!open || !keyOpen) return;

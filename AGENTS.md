@@ -232,10 +232,10 @@ within a category). Pressing another category prefix while a menu is open
 switches menus (prefix jump). Closing: `Escape`, outside mousedown, or a
 2 s timeout — but only for keyboard-opened menus (`keyOpen` flag);
 mouse-opened menus behave like classic dropdowns with no timeout. Invalid
-second keys are ignored (menu stays open). While a chord is pending
-(keyboard-opened menu), App-level bare keys (`w`, `a`, `+`, `-`) are
-suppressed via the shared `chordPending` flag in `keyboard.ts` — otherwise
-a block letter like `a` would both add a block and fire fit view. `Escape`
+second keys are ignored (menu stays open). While ANY category dropdown is
+open (keyboard- or mouse-opened), App-level bare keys (`w`, `a`, `+`, `-`)
+are suppressed via the shared `chordPending` flag in `keyboard.ts` —
+otherwise a block letter like `a` would both add a block and fire fit view. `Escape`
 still exits wire mode while a menu is open. Windows-style visibility:
 the chord letter in every label is underlined + accent-colored
 (`.key-underline`, colored via the category's `--cat`), with a `.key-cap`
