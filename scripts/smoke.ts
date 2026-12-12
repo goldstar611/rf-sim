@@ -156,6 +156,44 @@ check(
   pass.results.rs2?.signal?.samples === pass.results.s?.signal?.samples,
 );
 
+console.log('add block:');
+const addNodes: EngineNode[] = [
+  { id: 'add-a', type: 'sineSource', params: defaultParams('sineSource') },
+  {
+    id: 'add-b',
+    type: 'sineSource',
+    params: { ...defaultParams('sineSource'), frequency: 100 },
+  },
+  { id: 'sum', type: 'add', params: {} },
+];
+const addEdges: EngineEdge[] = [
+  { id: 'a1', source: 'add-a', sourceHandle: 'signal', target: 'sum', targetHandle: 'a' },
+  { id: 'a2', source: 'add-b', sourceHandle: 'signal', target: 'sum', targetHandle: 'b' },
+];
+const addRes = evaluate(addNodes, addEdges, ctx);
+check('add no errors', Object.keys(addRes.errors).length === 0, JSON.stringify(addRes.errors));
+const addOut = addRes.results.sum?.signal;
+check('add output length = 2000', addOut?.samples.length === 2000);
+check('add output rate = ctx rate', addOut?.sampleRate === ctx.sampleRate);
+let addDev = 0;
+if (addOut && !isSpectrum(addOut)) {
+  for (let i = 0; i < addOut.samples.length; i++) {
+    const t = i / ctx.sampleRate;
+    const expected =
+      Math.sin(2 * Math.PI * 1000 * t) + Math.sin(2 * Math.PI * 100 * t);
+    addDev = Math.max(addDev, Math.abs(addOut.samples[i] - expected));
+  }
+}
+check('add output = a + b', addDev < 1e-5, `maxDev=${addDev}`);
+check('add output duration = sample span', addOut?.duration === 2000 / ctx.sampleRate);
+
+const addPartial = evaluate(addNodes, addEdges.slice(0, 1), ctx);
+check(
+  'add with one input produces no output',
+  addPartial.results.sum !== undefined && Object.keys(addPartial.results.sum).length === 0,
+);
+check('add partial eval has no errors', Object.keys(addPartial.errors).length === 0, JSON.stringify(addPartial.errors));
+
 console.log('sample rate mismatch:');
 const misNodes: EngineNode[] = [
   { id: 'carrier', type: 'sineSource', params: defaultParams('sineSource') },

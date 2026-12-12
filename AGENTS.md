@@ -129,6 +129,13 @@ visibly overmodulates, which the 0–1.5 knob permits deliberately). The
 `peakNormalize` checkbox restores peak-normalized `y = A_c·(1 + μ·m/peak(m))`,
 which makes the message amplitude a no-op (depth set by μ alone).
 | `resampler`   | Resampler    | `utility`  | signal             | signal  | –                                                                 |
+| `add`         | Add          | `utility`  | in A, in B (time)  | signal  | –                                                                 |
+
+The `add` block sums two time-domain signals sample-wise (same convention as
+other multi-input blocks: output length is the shorter of the two inputs,
+output rate/duration follow input A). It returns `{}` until both inputs are
+connected (partial graphs are legal, not errors) — so summing 3+ signals means
+chaining two `add` blocks.
 | `fft`         | FFT          | `utility`  | signal (time)      | spectrum (freq) | size (select 256–8192, powers of two, default 1024); window (select rectangular/hann, default rectangular) |
 | `ifft`        | IFFT         | `utility`  | spectrum (freq)    | signal (time)   | –                                                          |
 | `timeGraph`   | Time Graph   | `sink`     | signal             | –       | – (renders `TimePlot`)                                             |
