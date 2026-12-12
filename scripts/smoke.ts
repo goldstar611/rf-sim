@@ -4,6 +4,7 @@ import { defaultParams, registerBlock } from '../src/engine/registry';
 import '../src/engine/blocks';
 import { isSpectrum } from '../src/engine/types';
 import type { BlockDef, EngineEdge, EngineNode, EngineContext } from '../src/engine/types';
+import { maxIdCounter, parseDoc } from '../src/state/persistence';
 
 let failures = 0;
 function check(name: string, cond: boolean, detail = '') {
@@ -261,6 +262,46 @@ check(
   JSON.stringify(domRes.errors),
 );
 check('domain-mismatched node produces no output', Object.keys(domRes.results['dm-am'] ?? {}).length === 0);
+
+console.log('persistence:');
+const goodRaw = JSON.stringify({
+  version: 1,
+  settings: { sampleRate: 100000, duration: 0.02 },
+  nodes: [
+    { id: 'sineSource-1', position: { x: 0, y: 0 }, data: { blockType: 'sineSource', params: {} } },
+    { id: 'fft-7', position: { x: 10, y: 20 }, data: { blockType: 'fft', params: { size: '1024' } } },
+  ],
+  edges: [{ id: 'e-3', source: 'sineSource-1', sourceHandle: 'signal', target: 'fft-7', targetHandle: 'signal' }],
+});
+const good = parseDoc(goodRaw);
+check('parseDoc accepts a valid doc', good !== null);
+check('parseDoc keeps both nodes', good?.nodes.length === 2);
+check('parseDoc keeps the edge', good?.edges.length === 1);
+check('parseDoc keeps settings', good?.settings.sampleRate === 100000 && good?.settings.duration === 0.02);
+check('maxIdCounter picks the highest suffix', good !== null && maxIdCounter(good) === 7);
+
+check('parseDoc rejects malformed JSON', parseDoc('{not json') === null);
+check('parseDoc rejects null input', parseDoc(null) === null);
+check(
+  'parseDoc rejects a foreign version',
+  parseDoc(JSON.stringify({ version: 2, settings: { sampleRate: 1, duration: 1 }, nodes: [], edges: [] })) === null,
+);
+
+const mixedRaw = JSON.stringify({
+  version: 1,
+  settings: { sampleRate: 50000, duration: 0.01 },
+  nodes: [
+    { id: 'good-1', position: { x: 0, y: 0 }, data: { blockType: 'sineSource', params: {} } },
+    { id: 'bad', position: 'nope', data: {} },
+  ],
+  edges: [
+    { id: 'e-1', source: 'good-1', sourceHandle: 'signal', target: 'x', targetHandle: 'signal' },
+    { source: 'missing-id' },
+  ],
+});
+const mixed = parseDoc(mixedRaw);
+check('parseDoc drops malformed nodes', mixed?.nodes.length === 1 && mixed?.nodes[0].id === 'good-1');
+check('parseDoc drops malformed edges', mixed?.edges.length === 1 && mixed?.edges[0].id === 'e-1');
 
 if (failures > 0) {
   console.error(`\n${failures} check(s) failed`);

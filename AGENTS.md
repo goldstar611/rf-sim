@@ -15,8 +15,8 @@ A browser-based RF (radio frequency) block-diagram simulator. Users compose a
 signal-processing graph on a React Flow canvas (drag blocks, wire ports, tweak
 knob parameters) and the engine evaluates the graph offline (not real-time)
 into sample buffers and spectra that are rendered as time-domain waveforms and
-frequency-domain magnitude plots on canvas. Entirely client-side; no backend,
-no persistence, no network calls.
+frequency-domain magnitude plots on canvas. Entirely client-side; no backend, no
+network calls; the graph auto-saves to localStorage.
 
 ## Stack
 
@@ -42,7 +42,8 @@ npx -y tsx scripts/smoke.ts   # engine smoke tests (plain `node` fails: extensio
 
 - There is no test framework; `scripts/smoke.ts` asserts engine correctness
   (AM math vs closed-form reference, cycle detection, partial graphs, FFT
-  peak/round-trip/padding, domain mismatch) and exits non-zero on failure.
+  peak/round-trip/padding, domain mismatch) plus persistence (`parseDoc` /
+  `maxIdCounter`), and exits non-zero on failure.
 - `dist/` output is fully static. Add `base: './'` to `vite.config.ts` if the
   artifact must open via `file://` (current build uses absolute paths).
 
@@ -60,6 +61,7 @@ src/engine/        pure DSP core (no React, no DOM)
     fft.ts, ifft.ts, freqGraph.ts
     index.ts       imports all blocks (side-effectful; must be imported before defaultParams/evaluate)
 src/state/store.ts Zustand store: bridges React Flow <-> engine, owns settings & eval results
+src/state/persistence.ts localStorage autosave: versioned graph doc, parse/validate, id-counter restore
 src/components/
   BlockNode.tsx    custom node renderer (handles, name field, params or plot)
   Knob.tsx         draggable SVG knob (log/linear, step, shift=fine, dblclick=reset)
@@ -175,7 +177,15 @@ duration = 20 ms (N = 2000 samples).
   In wire mode the canvas gets a `wire-mode` class (crosshair cursor) and the
   pending source node gets a `wire-source` glow; the toolbar shows a badge.
 - Node/edge IDs come from one shared counter (`nextId`); edge IDs are prefixed
-  `e-`, node IDs `<type>-<n>`.
+  `e-`, node IDs `<type>-<n>`. On hydration the counter is restored from the
+  loaded ids (`maxIdCounter`) so new nodes/edges never collide.
+- **Persistence (localStorage):** the graph auto-saves to `localStorage`
+  (key `web-rf-sim.graph`, versioned `PersistedDoc`) on every store change
+  (300 ms debounce so drags don't thrash storage); on load the store hydrates
+  from it, falling back to the default example when absent/corrupt/
+  version-mismatched. `resetGraph` clears storage and restores the default
+  example. File export/import is a planned extension reusing
+  `parseDoc`/serialization.
 - Deleting nodes works with **Delete or Backspace** (`deleteKeyCode={['Delete', 'Backspace']}`
   in App.tsx, covering mac/Windows/Linux keyboard layouts).
 - Do not add dependencies without checking `package.json` first; the runtime

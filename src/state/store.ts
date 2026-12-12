@@ -12,6 +12,8 @@ import { evaluate } from '../engine/evaluate';
 import { defaultParams, getBlock } from '../engine/registry';
 import type { EdgeSignal, EngineEdge, EngineNode, ParamValue, SignalDomain } from '../engine/types';
 import '../engine/blocks';
+import { clearDoc, maxIdCounter, readDoc, writeDoc } from './persistence';
+import type { PersistedEdge, PersistedNode } from './persistence';
 
 export interface BlockNodeData extends Record<string, unknown> {
   blockType: string;
@@ -50,6 +52,7 @@ interface RFStore {
   setParam: (nodeId: string, key: string, value: ParamValue) => void;
   setName: (nodeId: string, name: string) => void;
   setSettings: (patch: Partial<Settings>) => void;
+  resetGraph: () => void;
 }
 
 let nodeCounter = 0;
@@ -81,13 +84,52 @@ function makeEdge(connection: Connection): Edge {
   };
 }
 
+function nodesToDoc(nodes: BlockFlowNode[]): PersistedNode[] {
+  return nodes.map((n) => ({
+    id: n.id,
+    position: { x: n.position.x, y: n.position.y },
+    data: { blockType: n.data.blockType, name: n.data.name, params: n.data.params },
+  }));
+}
+
+function edgesToDoc(edges: Edge[]): PersistedEdge[] {
+  return edges.map((e) => ({
+    id: e.id,
+    source: e.source,
+    sourceHandle: e.sourceHandle,
+    target: e.target,
+    targetHandle: e.targetHandle,
+  }));
+}
+
+function docToNodes(list: PersistedNode[]): BlockFlowNode[] {
+  return list.map((n) => ({
+    id: n.id,
+    type: 'block',
+    position: n.position,
+    data: { blockType: n.data.blockType, name: n.data.name, params: n.data.params },
+  }));
+}
+
+function docToEdges(list: PersistedEdge[]): Edge[] {
+  return list.map((e) => ({
+    id: e.id,
+    source: e.source,
+    sourceHandle: e.sourceHandle,
+    target: e.target,
+    targetHandle: e.targetHandle,
+    type: 'smoothstep',
+    markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 },
+  }));
+}
+
 function isStructuralChange<T extends { id: string }>(before: T[], after: T[]): boolean {
   if (before.length !== after.length) return true;
   const ids = new Set(before.map((x) => x.id));
   return after.some((x) => !ids.has(x.id));
 }
 
-const initialNodes: BlockFlowNode[] = [
+const defaultNodes: BlockFlowNode[] = [
   {
     id: 'sineSource-1',
     type: 'block',
@@ -118,7 +160,7 @@ const initialNodes: BlockFlowNode[] = [
   },
 ];
 
-const initialEdges: Edge[] = [
+const defaultEdges: Edge[] = [
   makeEdge({ source: 'sineSource-1', sourceHandle: 'signal', target: 'amModulator-1', targetHandle: 'carrier' }),
   makeEdge({ source: 'sineSource-2', sourceHandle: 'signal', target: 'amModulator-1', targetHandle: 'message' }),
   makeEdge({ source: 'amModulator-1', sourceHandle: 'signal', target: 'timeGraph-1', targetHandle: 'signal' }),
@@ -141,7 +183,14 @@ function commitConnection(connection: Connection): Partial<RFStore> {
   return commitEdges(addEdge(makeEdge(connection), edges));
 }
 
-const initialSettings: Settings = { sampleRate: 100000, duration: 0.02 };
+const defaultSettings: Settings = { sampleRate: 100000, duration: 0.02 };
+
+const persisted = readDoc();
+if (persisted) nodeCounter = Math.max(nodeCounter, maxIdCounter(persisted));
+
+const initialNodes = persisted ? docToNodes(persisted.nodes) : defaultNodes;
+const initialEdges = persisted ? docToEdges(persisted.edges) : defaultEdges;
+const initialSettings: Settings = persisted ? persisted.settings : defaultSettings;
 
 const initialEval = evaluate(toEngineNodes(initialNodes), toEngineEdges(initialEdges), initialSettings);
 
@@ -243,4 +292,36 @@ export const useRFStore = create<RFStore>((set, get) => ({
     const { results, inputs, errors } = evaluate(toEngineNodes(get().nodes), toEngineEdges(get().edges), settings);
     set({ settings, results, inputs, errors });
   },
+
+  resetGraph: () => {
+    clearDoc();
+    const { results, inputs, errors } = evaluate(
+      toEngineNodes(defaultNodes),
+      toEngineEdges(defaultEdges),
+      defaultSettings,
+    );
+    set({
+      nodes: defaultNodes,
+      edges: defaultEdges,
+      settings: defaultSettings,
+      results,
+      inputs,
+      errors,
+      wireMode: false,
+      wireSource: null,
+    });
+  },
 }));
+
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+useRFStore.subscribe((state) => {
+  if (saveTimer !== null) clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    writeDoc({
+      version: 1,
+      settings: state.settings,
+      nodes: nodesToDoc(state.nodes),
+      edges: edgesToDoc(state.edges),
+    });
+  }, 300);
+});

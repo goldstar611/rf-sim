@@ -23,6 +23,7 @@ export function Toolbar() {
   const wireSource = useRFStore((s) => s.wireSource);
   const settings = useRFStore((s) => s.settings);
   const setSettings = useRFStore((s) => s.setSettings);
+  const resetGraph = useRFStore((s) => s.resetGraph);
   const { screenToFlowPosition } = useReactFlow();
   const [open, setOpen] = useState<BlockCategory | null>(null);
   const barRef = useRef<HTMLDivElement>(null);
@@ -122,6 +123,18 @@ export function Toolbar() {
         />
         <span className="toolbar-label">ms</span>
       </div>
+
+      <button
+        className="tbtn"
+        title="Replace the current graph with the default example"
+        onClick={() => {
+          if (window.confirm('Reset the graph to the default example? Your current graph will be replaced.')) {
+            resetGraph();
+          }
+        }}
+      >
+        Reset
+      </button>
 
       <span className="toolbar-hint">
         w = wire tool · drag knob · shift = fine · dbl-click = reset · del / backspace = remove selection

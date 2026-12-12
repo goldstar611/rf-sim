@@ -9,10 +9,11 @@ When you finish a session, update both files.
 ## State of the project
 
 Stable and verified: `npm run lint` clean, `npm run build` succeeds,
-`npx -y tsx scripts/smoke.ts` passes all 40 checks. Git repo initialized on
+`npx -y tsx scripts/smoke.ts` passes all 50 checks. Git repo initialized on
 branch `master` with root commit `ac6670f` (initial import of all sources;
 `dist/` and `node_modules/` are gitignored). `dist/` in the tree is current
-(contains the frequency-domain blocks and the toolbar dropdowns).
+(contains the frequency-domain blocks, toolbar dropdowns, FrequencyPlot zoom,
+and localStorage autosave).
 
 ## What the last session did (in order) — frequency-domain support
 
@@ -87,6 +88,24 @@ persists across toggles). The dB axis auto-fits the **visible** bins
 floor; trace and x-axis ticks cover only the visible bin range. UI-only
 change — no engine edits.
 
+### Later in the same session: persistence (localStorage autosave + reset)
+
+User scoped persistence as an MVP: auto-save the graph to `localStorage` on
+every change plus a reset button; file export/import is a later extension of
+the same mechanism. New `src/state/persistence.ts` defines the versioned
+`PersistedDoc` (`{ version, settings, nodes, edges }`) plus pure
+`parseDoc`/`maxIdCounter` (validation + highest-id-suffix recovery) and thin
+`readDoc`/`writeDoc`/`clearDoc` localStorage wrappers. `store.ts` hydrates from
+storage at module load (falling back to the default example on
+absent/corrupt/version-mismatch), restores the shared `nodeCounter` via
+`maxIdCounter` so new ids never collide, and subscribes to the store to
+auto-save (300 ms debounce so drags don't thrash storage). New `resetGraph`
+action clears storage and restores `defaultNodes/Edges/Settings` (renamed from
+the old `initial*` consts). Toolbar gained a **Reset** button (with a
+`window.confirm` guard). Smoke tests cover `parseDoc` validation +
+`maxIdCounter` (50 checks total). File export/import would reuse
+`parseDoc`/serialization + a runtime `loadGraph` action — not built yet.
+
 ## Previous session (code review + resampler / rate policy)
 
 1. **Code review + AGENTS.md creation** — full review of all sources; findings
@@ -145,8 +164,9 @@ change — no engine edits.
   full-range instead.
 - **Resampler is preview-grade**: no anti-alias filter (documented in
   AGENTS.md). A proper polyphase resampler is the obvious upgrade path.
-- **No persistence**: graph is lost on reload. Export/import (JSON) is the
-  natural next feature and has never been discussed with the user.
+- **Persistence MVP done** (localStorage autosave + reset button); file
+  export/import (JSON) + a runtime `loadGraph` action are the natural
+  extension, reusing `parseDoc`/serialization.
 - **`num()` clamping**: blocks fall back to defaults on NaN but do not clamp
   out-of-range values (knob UI clamps, direct param writes could bypass).
 
