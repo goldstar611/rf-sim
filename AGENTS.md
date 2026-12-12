@@ -187,7 +187,9 @@ duration = 20 ms (N = 2000 samples).
      `connectable`/`connectableend` classes are missing). It toasts
      "domain mismatch — insert a FFT/IFFT block" (helpers
      `domainMismatchMessage` / `converterForDomain` in store.ts) or
-     "input already wired" (`WIRE_ALREADY_WIRED`).
+     "input already wired" (`WIRE_ALREADY_WIRED`). Handles are normalized by
+     their `type` field first (dragging from an input handle to an output
+     handle is legal in React Flow, so `fromHandle` is not always the source).
   2. Ports are color-coded by domain: `port-time` (blue `--dom-time`) vs
      `port-freq` (orange `--dom-freq`) classes on the `Handle`, plus a
      dot legend in the toolbar (`domain-legend`).

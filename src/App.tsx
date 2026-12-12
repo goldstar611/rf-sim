@@ -72,18 +72,20 @@ function Flow() {
 
   const onConnectEnd = (_event: MouseEvent | TouchEvent, state: FinalConnectionState) => {
     if (state.isValid !== false || !state.fromHandle || !state.toHandle) return;
+    const sourceHandle = state.fromHandle.type === 'source' ? state.fromHandle : state.toHandle;
+    const targetHandle = sourceHandle === state.fromHandle ? state.toHandle : state.fromHandle;
     const { nodes, edges, showToast } = useRFStore.getState();
-    const sourceNode = nodes.find((n) => n.id === state.fromHandle!.nodeId);
-    const targetNode = nodes.find((n) => n.id === state.toHandle!.nodeId);
+    const sourceNode = nodes.find((n) => n.id === sourceHandle.nodeId);
+    const targetNode = nodes.find((n) => n.id === targetHandle.nodeId);
     const outPort = sourceNode
-      ? getBlock(sourceNode.data.blockType)?.outputs.find((p) => p.key === (state.fromHandle!.id ?? 'signal'))
+      ? getBlock(sourceNode.data.blockType)?.outputs.find((p) => p.key === (sourceHandle.id ?? 'signal'))
       : undefined;
     const inPort = targetNode
-      ? getBlock(targetNode.data.blockType)?.inputs.find((p) => p.key === state.toHandle!.id)
+      ? getBlock(targetNode.data.blockType)?.inputs.find((p) => p.key === targetHandle.id)
       : undefined;
     if (!outPort || !inPort) return;
     const wired = edges.some(
-      (e) => e.target === state.toHandle!.nodeId && (e.targetHandle ?? null) === (state.toHandle!.id ?? null),
+      (e) => e.target === targetHandle.nodeId && (e.targetHandle ?? null) === (targetHandle.id ?? null),
     );
     if (wired) {
       showToast(WIRE_ALREADY_WIRED);
