@@ -5,14 +5,16 @@ import {
   ReactFlowProvider,
   type Connection,
   type Edge,
+  type FinalConnectionState,
   type NodeTypes,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { useEffect } from 'react';
 import { BlockNode } from './components/BlockNode';
+import { Toast } from './components/Toast';
 import { Toolbar } from './components/Toolbar';
 import { getBlock } from './engine/registry';
-import { useRFStore } from './state/store';
+import { domainMismatchMessage, WIRE_ALREADY_WIRED, WIRE_PORTS_MISMATCH, useRFStore } from './state/store';
 
 const nodeTypes: NodeTypes = { block: BlockNode };
 
@@ -68,6 +70,41 @@ function Flow() {
     return true;
   };
 
+  const onConnectEnd = (_event: MouseEvent | TouchEvent, state: FinalConnectionState) => {
+    if (state.isValid !== false || !state.fromHandle || !state.toHandle) return;
+    const { showToast, nodes, edges } = useRFStore.getState();
+    const sameEnd =
+      state.fromHandle.type === state.toHandle.type &&
+      state.fromHandle.nodeId === state.toHandle.nodeId &&
+      (state.fromHandle.id ?? null) === (state.toHandle.id ?? null);
+    if (sameEnd) return;
+    if (state.fromHandle.type === state.toHandle.type) {
+      showToast(WIRE_PORTS_MISMATCH);
+      return;
+    }
+    const sourceHandle = state.fromHandle.type === 'source' ? state.fromHandle : state.toHandle;
+    const targetHandle = sourceHandle === state.fromHandle ? state.toHandle : state.fromHandle;
+    const sourceNode = nodes.find((n) => n.id === sourceHandle.nodeId);
+    const targetNode = nodes.find((n) => n.id === targetHandle.nodeId);
+    const outPort = sourceNode
+      ? getBlock(sourceNode.data.blockType)?.outputs.find((p) => p.key === (sourceHandle.id ?? 'signal'))
+      : undefined;
+    const inPort = targetNode
+      ? getBlock(targetNode.data.blockType)?.inputs.find((p) => p.key === targetHandle.id)
+      : undefined;
+    if (!outPort || !inPort) return;
+    const wired = edges.some(
+      (e) => e.target === targetHandle.nodeId && (e.targetHandle ?? null) === (targetHandle.id ?? null),
+    );
+    if (wired) {
+      showToast(WIRE_ALREADY_WIRED);
+    } else if (outPort.domain !== inPort.domain) {
+      showToast(domainMismatchMessage(outPort.domain, inPort.domain));
+    } else {
+      showToast(WIRE_ALREADY_WIRED);
+    }
+  };
+
   return (
     <ReactFlow
       nodes={nodes}
@@ -76,6 +113,7 @@ function Flow() {
       onNodesChange={onNodesChange}
       onEdgesChange={onEdgesChange}
       onConnect={onConnect}
+      onConnectEnd={onConnectEnd}
       onNodeClick={(e, node) => {
         if (wireMode && !isEditableTarget(e.target)) wireSelectNode(node.id);
       }}
@@ -100,6 +138,7 @@ export default function App() {
         <Toolbar />
         <div className="flow-wrap">
           <Flow />
+          <Toast />
         </div>
       </div>
     </ReactFlowProvider>

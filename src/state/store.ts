@@ -34,6 +34,22 @@ export interface WireSource {
   domain: SignalDomain;
 }
 
+export function converterForDomain(domain: SignalDomain): 'FFT' | 'IFFT' {
+  return domain === 'time' ? 'FFT' : 'IFFT';
+}
+
+export function domainMismatchMessage(source: SignalDomain, target: SignalDomain): string {
+  const converter = converterForDomain(source);
+  return `domain mismatch: ${source} output into ${target} input — insert a ${converter} block to convert`;
+}
+
+const WIRE_NO_OUTPUT = 'that block has no output ports';
+const WIRE_NO_INPUT = 'that block has no input ports';
+export const WIRE_ALREADY_WIRED = 'that input is already wired — delete the existing edge first';
+export const WIRE_PORTS_MISMATCH = 'connect an output port to an input port';
+
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
+
 interface RFStore {
   nodes: BlockFlowNode[];
   edges: Edge[];
@@ -43,6 +59,8 @@ interface RFStore {
   results: Record<string, Record<string, EdgeSignal | undefined>>;
   inputs: Record<string, Record<string, EdgeSignal | undefined>>;
   errors: Record<string, string>;
+  toast: string | null;
+  showToast: (message: string) => void;
   onNodesChange: (changes: NodeChangeset<BlockFlowNode>) => void;
   onEdgesChange: (changes: EdgeChangeset<Edge>) => void;
   onConnect: (connection: Connection) => void;
@@ -203,6 +221,13 @@ export const useRFStore = create<RFStore>((set, get) => ({
   results: initialEval.results,
   inputs: initialEval.inputs,
   errors: initialEval.errors,
+  toast: null,
+
+  showToast: (message) => {
+    if (toastTimer) clearTimeout(toastTimer);
+    set({ toast: message });
+    toastTimer = setTimeout(() => set({ toast: null }), 4500);
+  },
 
   onNodesChange: (changes) => {
     const before = get().nodes;
@@ -235,23 +260,40 @@ export const useRFStore = create<RFStore>((set, get) => ({
   },
 
   wireSelectNode: (nodeId) => {
-    const { wireSource, nodes, edges, wireMode } = get();
+    const { wireSource, nodes, edges, wireMode, showToast } = get();
     if (!wireMode) return;
     const node = nodes.find((n) => n.id === nodeId);
     const def = node ? getBlock(node.data.blockType) : undefined;
     if (!def) return;
     if (!wireSource) {
       const out = def.outputs[0];
-      if (!out) return;
+      if (!out) {
+        showToast(WIRE_NO_OUTPUT);
+        return;
+      }
       set({ wireSource: { nodeId, handle: out.key, domain: out.domain } });
       return;
     }
     if (wireSource.nodeId === nodeId) return;
+    if (def.inputs.length === 0) {
+      set({ wireMode: false, wireSource: null });
+      showToast(WIRE_NO_INPUT);
+      return;
+    }
+    const domainMatch = def.inputs.some((p) => p.domain === wireSource.domain);
+    if (!domainMatch) {
+      set({ wireMode: false, wireSource: null });
+      showToast(domainMismatchMessage(wireSource.domain, def.inputs[0].domain));
+      return;
+    }
     const inPort = def.inputs.find(
       (p) => p.domain === wireSource.domain && !edges.some((e) => e.target === nodeId && e.targetHandle === p.key),
     );
     set({ wireMode: false, wireSource: null });
-    if (!inPort) return;
+    if (!inPort) {
+      showToast(WIRE_ALREADY_WIRED);
+      return;
+    }
     set(
       commitConnection({
         source: wireSource.nodeId,

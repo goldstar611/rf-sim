@@ -10,6 +10,8 @@
   --cat-modulation: #fbbf24;
   --cat-sink: #22d3ee;
   --cat-utility: #a78bfa;
+  --dom-time: #4c8dff;
+  --dom-freq: #fb923c;
 }
 
 * {
@@ -112,6 +114,29 @@ body {
   font-size: 11px;
   padding: 4px 10px;
   white-space: nowrap;
+}
+
+.domain-legend {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.dot-time {
+  background: var(--dom-time);
+}
+
+.dot-freq {
+  background: var(--dom-freq);
 }
 
 .tbtn {
@@ -446,9 +471,63 @@ body {
   border: 1px solid var(--bg);
 }
 
-.react-flow__handle:hover,
-.react-flow__handle.connectionindicator:hover {
-  background: var(--blue);
+.react-flow__handle.port-time {
+  background: var(--dom-time);
+}
+
+.react-flow__handle.port-freq {
+  background: var(--dom-freq);
+}
+
+.react-flow__handle:hover {
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35);
+}
+
+.react-flow__handle.port-valid {
+  box-shadow: 0 0 0 3px #34d399;
+}
+
+.react-flow__handle.port-invalid {
+  box-shadow: 0 0 0 3px #f87171;
+  animation: port-shake 0.2s ease-in-out;
+}
+
+@keyframes port-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(-1.5px);
+  }
+}
+
+.toast {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  background: color-mix(in srgb, #f87171 14%, var(--node-bg));
+  border: 1px solid #f87171;
+  border-radius: 8px;
+  color: #fca5a5;
+  font-size: 12px;
+  padding: 7px 14px;
+  white-space: nowrap;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.5);
+  animation: toast-in 0.18s ease-out;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -6px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
 }
 
 .react-flow__edge-path {

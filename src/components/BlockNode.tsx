@@ -1,7 +1,7 @@
 import { Fragment } from 'react';
-import { Handle, Position, type NodeProps } from '@xyflow/react';
+import { Handle, Position, useConnection, type NodeProps } from '@xyflow/react';
 import { getBlock } from '../engine/registry';
-import { isSpectrum, type EdgeSignal, type Signal, type Spectrum } from '../engine/types';
+import { isSpectrum, type EdgeSignal, type Signal, type SignalDomain, type Spectrum } from '../engine/types';
 import { useRFStore, type BlockFlowNode } from '../state/store';
 import { FrequencyPlot } from './FrequencyPlot';
 import { ParamControls } from './ParamControls';
@@ -20,6 +20,32 @@ function asTime(sig: EdgeSignal | undefined): Signal | undefined {
 
 function asSpectrum(sig: EdgeSignal | undefined): Spectrum | undefined {
   return isSpectrum(sig) ? sig : undefined;
+}
+
+interface PortProps {
+  nodeId: string;
+  portKey: string;
+  handleType: 'source' | 'target';
+  domain: SignalDomain;
+  top: number;
+  connectable?: boolean;
+}
+
+function Port({ nodeId, portKey, handleType, domain, top, connectable }: PortProps) {
+  const hoverValid = useConnection((c) =>
+    c.inProgress && c.toHandle?.nodeId === nodeId && c.toHandle?.id === portKey ? c.isValid : null,
+  );
+  const hoverClass = hoverValid === true ? ' port-valid' : hoverValid === false ? ' port-invalid' : '';
+  return (
+    <Handle
+      type={handleType}
+      position={handleType === 'source' ? Position.Right : Position.Left}
+      id={portKey}
+      style={{ top }}
+      isConnectable={connectable}
+      className={`port-${domain}${hoverClass}`}
+    />
+  );
 }
 
 export function BlockNode({ id, data, selected }: NodeProps<BlockFlowNode>) {
@@ -54,12 +80,13 @@ export function BlockNode({ id, data, selected }: NodeProps<BlockFlowNode>) {
         const top = PORT_TOP + i * PORT_GAP;
         return (
           <Fragment key={p.key}>
-            <Handle
-              type="target"
-              position={Position.Left}
-              id={p.key}
-              style={{ top }}
-              isConnectable={!isWired(p.key)}
+            <Port
+              nodeId={id}
+              portKey={p.key}
+              handleType="target"
+              domain={p.domain}
+              top={top}
+              connectable={!isWired(p.key)}
             />
             {inLabelled && (
               <span className="port-label port-label-in" style={{ top: top - 6 }}>
@@ -73,7 +100,7 @@ export function BlockNode({ id, data, selected }: NodeProps<BlockFlowNode>) {
         const top = PORT_TOP + i * PORT_GAP;
         return (
           <Fragment key={p.key}>
-            <Handle type="source" position={Position.Right} id={p.key} style={{ top }} />
+            <Port nodeId={id} portKey={p.key} handleType="source" domain={p.domain} top={top} />
             {outLabelled && (
               <span className="port-label port-label-out" style={{ top: top - 6 }}>
                 {p.label}
