@@ -6,6 +6,7 @@ const add: BlockDef = {
   type: 'add',
   label: 'Add',
   category: 'utility',
+  key: 'a',
   inputs: [
     { key: 'a', label: 'in A', domain: 'time' },
     { key: 'b', label: 'in B', domain: 'time' },

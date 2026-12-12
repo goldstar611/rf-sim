@@ -7,6 +7,7 @@ const amModulator: BlockDef = {
   type: 'amModulator',
   label: 'AM Modulator',
   category: 'modulation',
+  key: 'a',
   inputs: [
     { key: 'carrier', label: 'carrier', domain: 'time' },
     { key: 'message', label: 'message', domain: 'time' },

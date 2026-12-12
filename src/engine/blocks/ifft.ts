@@ -7,6 +7,7 @@ const ifft: BlockDef = {
   type: 'ifft',
   label: 'IFFT',
   category: 'utility',
+  key: 'i',
   inputs: [{ key: 'spectrum', label: 'spectrum', domain: 'freq' }],
   outputs: [{ key: 'signal', label: 'signal', domain: 'time' }],
   params: [],

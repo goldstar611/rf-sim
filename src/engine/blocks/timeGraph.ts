@@ -4,7 +4,8 @@ import type { BlockDef } from '../types';
 const timeGraph: BlockDef = {
   type: 'timeGraph',
   label: 'Time Graph',
-  category: 'sink',
+  category: 'graph',
+  key: 't',
   inputs: [{ key: 'signal', label: 'signal', domain: 'time' }],
   outputs: [],
   params: [],

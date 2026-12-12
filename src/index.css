@@ -8,7 +8,7 @@
   --blue: #4c8dff;
   --cat-source: #34d399;
   --cat-modulation: #fbbf24;
-  --cat-sink: #22d3ee;
+  --cat-graph: #22d3ee;
   --cat-utility: #a78bfa;
   --dom-time: #4c8dff;
   --dom-freq: #fb923c;
@@ -83,7 +83,7 @@ body {
 .toolbar-title {
   font-weight: 800;
   letter-spacing: 2px;
-  color: var(--cat-sink);
+  color: var(--cat-graph);
   font-size: 14px;
 }
 
@@ -161,8 +161,8 @@ body {
   border-color: var(--cat-modulation);
 }
 
-.tbtn.cat-sink:hover {
-  border-color: var(--cat-sink);
+.tbtn.cat-graph:hover {
+  border-color: var(--cat-graph);
 }
 
 .tbtn.cat-utility:hover {
@@ -214,6 +214,25 @@ body {
   color: var(--cat, var(--text));
 }
 
+.key-underline {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+  color: var(--cat, var(--blue));
+  font-weight: 700;
+}
+
+.key-cap {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 5px;
+  border: 1px solid var(--node-border);
+  border-radius: 4px;
+  color: var(--cat, var(--muted));
+  font-size: 10px;
+  line-height: 1.5;
+}
+
 .tinput {
   width: 92px;
   background: #0f1420;
@@ -234,8 +253,8 @@ body {
   --cat: var(--cat-modulation);
 }
 
-.cat-sink {
-  --cat: var(--cat-sink);
+.cat-graph {
+  --cat: var(--cat-graph);
 }
 
 .cat-utility {
@@ -471,8 +490,8 @@ body {
 }
 
 .autoscale-btn.on {
-  color: var(--cat-sink);
-  border-color: var(--cat-sink);
+  color: var(--cat-graph);
+  border-color: var(--cat-graph);
 }
 
 .plot-hint {

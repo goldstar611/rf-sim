@@ -6,6 +6,14 @@ export function registerBlock(def: BlockDef): void {
   if (registry.has(def.type)) {
     throw new Error(`Block type already registered: ${def.type}`);
   }
+  if (def.key !== undefined) {
+    const clash = [...registry.values()].find(
+      (b) => b.category === def.category && b.key === def.key,
+    );
+    if (clash) {
+      throw new Error(`Chord key '${def.key}' already used in category '${def.category}' by ${clash.type}`);
+    }
+  }
   registry.set(def.type, def);
 }
 

@@ -69,6 +69,7 @@ src/components/
   TimePlot.tsx     canvas waveform with pan/zoom/autoscale
   FrequencyPlot.tsx canvas spectrum (dB magnitude, autoscale toggle; wheel zoom + drag pan when off)
   Toolbar.tsx      per-category add-block dropdowns + Fs/duration + reset/export/import
+  keyboard.ts      shared isEditableTarget helper (App.tsx + Toolbar.tsx keydown guards)
   Toast.tsx        transient error/warning toast (store-driven, auto-dismiss ~4.5s)
 scripts/smoke.ts   engine assertions (run with tsx)
 ```
@@ -138,8 +139,8 @@ connected (partial graphs are legal, not errors) — so summing 3+ signals means
 chaining two `add` blocks.
 | `fft`         | FFT          | `utility`  | signal (time)      | spectrum (freq) | size (select 256–8192, powers of two, default 1024); window (select rectangular/hann/blackmanHarris, default rectangular) |
 | `ifft`        | IFFT         | `utility`  | spectrum (freq)    | signal (time)   | –                                                          |
-| `timeGraph`   | Time Graph   | `sink`     | signal             | –       | – (renders `TimePlot`)                                             |
-| `freqGraph`   | Freq Graph   | `sink`     | spectrum           | –       | – (renders `FrequencyPlot`)                                        |
+| `timeGraph`   | Time Graph   | `graph`    | signal             | –       | – (renders `TimePlot`)                                             |
+| `freqGraph`   | Freq Graph   | `graph`    | spectrum           | –       | – (renders `FrequencyPlot`)                                        |
 
 FFT/IFFT are explicit time↔frequency converters (not a hidden conversion
 inside the sink) so future frequency-domain processing — e.g. OFDM subcarrier
@@ -167,10 +168,12 @@ duration = 20 ms (N = 2000 samples).
 ## Adding a new block
 
 1. Create `src/engine/blocks/<type>.ts` implementing `BlockDef` and call
-   `registerBlock(def)` at module top level (duplicate type names throw).
+   `registerBlock(def)` at module top level (duplicate type names throw, as do
+   duplicate `key` chord letters within a category — set `key` to a free
+   letter so the block is keyboard-addable).
 2. Import the file in `src/engine/blocks/index.ts` (side-effect import).
 3. Toolbar renders one dropdown per `category`, derived from the registry:
-   known categories (`source` | `modulation` | `utility` | `sink`) keep
+   known categories (`source` | `modulation` | `utility` | `graph`) keep
    `CATEGORY_ORDER` in `Toolbar.tsx`, any new category is appended
    alphabetically without toolbar changes. A new block therefore appears in
    its category menu automatically. For a proper accent color, add the
@@ -181,6 +184,60 @@ duration = 20 ms (N = 2000 samples).
    special-cased to render plots).
 4. Add engine assertions to `scripts/smoke.ts` and verify with
    `npx -y tsx scripts/smoke.ts`.
+
+## Key chords (keyboard)
+
+All keyboard handling uses bare keys (no modifiers), guarded by
+`isEditableTarget` (`src/components/keyboard.ts`, shared by App.tsx and
+Toolbar.tsx) so typing in name/param fields never triggers shortcuts.
+`ctrl`/`cmd` are deliberately unused — they belong to the browser (zoom,
+reload) and intercepting them is inconsistent across browsers.
+
+**Single-key actions** (App.tsx document keydown): `w` wire tool,
+`Escape` (exit wire mode / close menu), `Delete`/`Backspace` delete
+selection, `a` fit view (`fitView({ padding: 0.15 })`), `+` or `=` zoom in,
+`-` or `_` zoom out (`zoomIn`/`zoomOut`). Digits `0-9` are reserved for
+future presets.
+
+**Two-stage add-block chords** (Toolbar.tsx owns the handler; the open
+dropdown is the pending-chord indicator): the first key is a category
+prefix — `CATEGORY_KEYS` in Toolbar.tsx maps `source`→`s`,
+`modulation`→`m`, `utility`→`u`, `graph`→`g` (category renamed from
+`sink` so `g` reads as graph) — and it **opens that category's dropdown**
+as immediate visible feedback. The second key is the block's
+`BlockDef.key` letter (explicit; `registerBlock` throws on a duplicate key
+within a category). Pressing another category prefix while a menu is open
+switches menus (prefix jump). Closing: `Escape`, outside mousedown, or a
+2 s timeout — but only for keyboard-opened menus (`keyOpen` flag);
+mouse-opened menus behave like classic dropdowns with no timeout. Invalid
+second keys are ignored (menu stays open). While a chord is pending
+(keyboard-opened menu), App-level bare keys (`w`, `a`, `+`, `-`) are
+suppressed via the shared `chordPending` flag in `keyboard.ts` — otherwise
+a block letter like `a` would both add a block and fire fit view. `Escape`
+still exits wire mode while a menu is open. Windows-style visibility:
+the chord letter in every label is underlined + accent-colored
+(`.key-underline`, colored via the category's `--cat`), with a `.key-cap`
+letter badge fallback when the letter isn't in the label. Current chords:
+`s s` sine, `m a` AM, `u r` resampler, `u a` add, `u f` FFT, `u i` IFFT,
+`g t` time graph, `g f` freq graph.
+
+**Expansion policy** — fit view is on `a` (not `f`) because `f` is
+reserved for the planned `filter` category. Planned categories and
+prefixes (registry-derived, so dropdowns appear automatically; only
+`--cat-<name>` CSS and the `BlockCategory` union need adding):
+`noise`→`n`, `filter`→`f`, `channel`→`c`, `sync`→`y`. Planned block
+letters: noise `n a` AWGN / `n p` pink / `n b` brown; digital modulation
+as **separate blocks** (user decision) — `m p` PSK, `m q` QAM, `m f` FSK,
+`m o` OFDM (analog FM would take `m m`); filters `f l` lowpass / `f h`
+highpass / `f b` bandpass / `f n` notch / `f r` FIR; channel `c a` AWGN /
+`c r` Rayleigh / `c i` Rician / `c m` multipath / `c f` CFO / `c p` phase
+noise / `c q` IQ imbalance / `c d` delay / `c x` nonlinearity; sync
+`y c` carrier recovery / `y t` timing recovery / `y a` AGC / `y e`
+equalizer; graph `g c` constellation / `g e` eye diagram / `g w` waterfall
+/ `g m` meter; utility `u m` multiply / `u g` gain. Note:
+constellation/eye/PSK/QAM/OFDM depend on the deferred complex (I/Q)
+time-domain `Signal` variant; colored noise, filters, and channel
+impairments work on the current real-signal engine.
 
 ## Conventions & gotchas
 

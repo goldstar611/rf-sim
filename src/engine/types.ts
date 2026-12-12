@@ -44,12 +44,13 @@ export interface EngineContext {
   duration: number;
 }
 
-export type BlockCategory = 'source' | 'modulation' | 'utility' | 'sink';
+export type BlockCategory = 'source' | 'modulation' | 'utility' | 'graph';
 
 export interface BlockDef {
   type: string;
   label: string;
   category: BlockCategory;
+  key?: string;
   inputs: PortDef[];
   outputs: PortDef[];
   params: ParamDef[];

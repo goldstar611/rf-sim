@@ -6,6 +6,7 @@ const sineSource: BlockDef = {
   type: 'sineSource',
   label: 'Sine Source',
   category: 'source',
+  key: 's',
   inputs: [],
   outputs: [{ key: 'signal', label: 'signal', domain: 'time' }],
   params: [

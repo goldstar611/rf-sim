@@ -1,11 +1,23 @@
-import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { useReactFlow } from '@xyflow/react';
 import { listBlocks } from '../engine/registry';
 import type { BlockCategory, BlockDef } from '../engine/types';
+import { isEditableTarget, setChordPending } from './keyboard';
 import { parseDoc } from '../state/persistence';
 import { useRFStore } from '../state/store';
 
-const CATEGORY_ORDER: BlockCategory[] = ['source', 'modulation', 'utility', 'sink'];
+const CATEGORY_ORDER: BlockCategory[] = ['source', 'modulation', 'utility', 'graph'];
+
+const CATEGORY_KEYS: Partial<Record<BlockCategory, string>> = {
+  source: 's',
+  modulation: 'm',
+  utility: 'u',
+  graph: 'g',
+};
+
+const CATEGORY_BY_LETTER: Record<string, BlockCategory> = Object.fromEntries(
+  Object.entries(CATEGORY_KEYS).map(([cat, letter]) => [letter, cat]),
+) as Record<string, BlockCategory>;
 
 function orderedCategories(blocks: BlockDef[]): BlockCategory[] {
   const present = new Set(blocks.map((b) => b.category));
@@ -16,6 +28,26 @@ function orderedCategories(blocks: BlockDef[]): BlockCategory[] {
 
 function catLabel(cat: string): string {
   return cat.charAt(0).toUpperCase() + cat.slice(1);
+}
+
+function KeyLabel({ label, chord }: { label: string; chord?: string }) {
+  if (!chord) return <>{label}</>;
+  const i = label.toLowerCase().indexOf(chord);
+  if (i < 0) {
+    return (
+      <>
+        {label}
+        <span className="key-cap">{chord}</span>
+      </>
+    );
+  }
+  return (
+    <>
+      {label.slice(0, i)}
+      <span className="key-underline">{label[i]}</span>
+      {label.slice(i + 1)}
+    </>
+  );
 }
 
 export function Toolbar() {
@@ -30,19 +62,64 @@ export function Toolbar() {
   const showToast = useRFStore((s) => s.showToast);
   const { screenToFlowPosition, setViewport: setFlowViewport, fitView } = useReactFlow();
   const [open, setOpen] = useState<BlockCategory | null>(null);
+  const [keyOpen, setKeyOpen] = useState(false);
   const barRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const blocks = listBlocks();
+  const blocks = useMemo(() => listBlocks(), []);
   const categories = orderedCategories(blocks);
 
+  const add = useCallback(
+    (type: string) => {
+      const pos = screenToFlowPosition({
+        x: window.innerWidth / 2 - 100 + Math.random() * 60,
+        y: window.innerHeight / 2 - 60 + Math.random() * 60,
+      });
+      addNode(type, pos);
+      setOpen(null);
+      setKeyOpen(false);
+    },
+    [addNode, screenToFlowPosition],
+  );
+
   useEffect(() => {
-    if (!open) return;
+    const close = () => {
+      setOpen(null);
+      setKeyOpen(false);
+    };
     const onDown = (e: MouseEvent) => {
-      if (!barRef.current?.contains(e.target as Node)) setOpen(null);
+      if (!barRef.current?.contains(e.target as Node)) close();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(null);
+      if (e.key === 'Escape') {
+        close();
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (isEditableTarget(e.target)) return;
+      if (e.key.length !== 1) return;
+      const k = e.key.toLowerCase();
+      if (!open) {
+        const cat = CATEGORY_BY_LETTER[k];
+        if (cat) {
+          e.preventDefault();
+          setOpen(cat);
+          setKeyOpen(true);
+        }
+        return;
+      }
+      const hit = blocks.find((b) => b.category === open && b.key === k);
+      if (hit) {
+        e.preventDefault();
+        add(hit.type);
+        return;
+      }
+      const cat = CATEGORY_BY_LETTER[k];
+      if (cat && cat !== open) {
+        e.preventDefault();
+        setOpen(cat);
+        setKeyOpen(true);
+      }
     };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
@@ -50,16 +127,21 @@ export function Toolbar() {
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('keydown', onKey);
     };
-  }, [open]);
+  }, [open, add, blocks]);
 
-  const add = (type: string) => {
-    const pos = screenToFlowPosition({
-      x: window.innerWidth / 2 - 100 + Math.random() * 60,
-      y: window.innerHeight / 2 - 60 + Math.random() * 60,
-    });
-    addNode(type, pos);
-    setOpen(null);
-  };
+  useEffect(() => {
+    setChordPending(keyOpen);
+    return () => setChordPending(false);
+  }, [keyOpen]);
+
+  useEffect(() => {
+    if (!open || !keyOpen) return;
+    const t = window.setTimeout(() => {
+      setOpen(null);
+      setKeyOpen(false);
+    }, 2000);
+    return () => window.clearTimeout(t);
+  }, [open, keyOpen]);
 
   const onImportFile = (e: ChangeEvent<HTMLInputElement>) => {
     const input = e.target;
@@ -97,17 +179,25 @@ export function Toolbar() {
             className={`tbtn cat-${cat}`}
             aria-haspopup="menu"
             aria-expanded={open === cat}
-            onClick={() => setOpen(open === cat ? null : cat)}
+            onClick={() => {
+              setOpen(open === cat ? null : cat);
+              setKeyOpen(false);
+            }}
           >
-            + {catLabel(cat)} <span className="tdrop-caret">▾</span>
+            <KeyLabel label={catLabel(cat)} chord={CATEGORY_KEYS[cat]} /> <span className="tdrop-caret">▾</span>
           </button>
           {open === cat && (
             <div className="tmenu" role="menu">
               {blocks
                 .filter((b) => b.category === cat)
                 .map((b) => (
-                  <button key={b.type} className="tmenu-item" role="menuitem" onClick={() => add(b.type)}>
-                    {b.label}
+                  <button
+                    key={b.type}
+                    className="tmenu-item"
+                    role="menuitem"
+                    onClick={() => add(b.type)}
+                  >
+                    <KeyLabel label={b.label} chord={b.key} />
                   </button>
                 ))}
             </div>
@@ -177,7 +267,7 @@ export function Toolbar() {
       </button>
 
       <span className="toolbar-hint">
-        w = wire tool · drag knob · shift = fine · dbl-click = reset · del / backspace = remove selection
+        w wire · s/m/u/g + key = add block · a fit · +/- zoom · drag knob (shift fine, dbl-click reset) · del remove
       </span>
 
       <span className="domain-legend">

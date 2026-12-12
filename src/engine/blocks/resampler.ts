@@ -6,6 +6,7 @@ const resampler: BlockDef = {
   type: 'resampler',
   label: 'Resampler',
   category: 'utility',
+  key: 'r',
   inputs: [{ key: 'signal', label: 'signal', domain: 'time' }],
   outputs: [{ key: 'signal', label: 'signal', domain: 'time' }],
   params: [],

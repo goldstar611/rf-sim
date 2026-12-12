@@ -3,6 +3,7 @@ import {
   Controls,
   ReactFlow,
   ReactFlowProvider,
+  useReactFlow,
   type Connection,
   type Edge,
   type FinalConnectionState,
@@ -11,6 +12,7 @@ import {
 import '@xyflow/react/dist/style.css';
 import { useEffect } from 'react';
 import { BlockNode } from './components/BlockNode';
+import { isChordPending, isEditableTarget } from './components/keyboard';
 import { Toast } from './components/Toast';
 import { Toolbar } from './components/Toolbar';
 import { getBlock } from './engine/registry';
@@ -18,14 +20,6 @@ import { domainMismatchMessage, WIRE_ALREADY_WIRED, WIRE_PORTS_MISMATCH, useRFSt
 import type { Viewport } from '@xyflow/react';
 
 const nodeTypes: NodeTypes = { block: BlockNode };
-
-function isEditableTarget(t: EventTarget | null): boolean {
-  const el = t as HTMLElement | null;
-  return (
-    !!el &&
-    (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)
-  );
-}
 
 function Flow() {
   const nodes = useRFStore((s) => s.nodes);
@@ -36,20 +30,34 @@ function Flow() {
   const onConnect = useRFStore((s) => s.onConnect);
   const toggleWireMode = useRFStore((s) => s.toggleWireMode);
   const wireSelectNode = useRFStore((s) => s.wireSelectNode);
+  const { fitView, zoomIn, zoomOut } = useReactFlow();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (isEditableTarget(e.target)) return;
-      if (e.key === 'w' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === 'Escape' && useRFStore.getState().wireMode) {
+        toggleWireMode();
+        return;
+      }
+      if (isChordPending()) return;
+      if (e.key === 'w') {
         e.preventDefault();
         toggleWireMode();
-      } else if (e.key === 'Escape' && useRFStore.getState().wireMode) {
-        toggleWireMode();
+      } else if (e.key === 'a') {
+        e.preventDefault();
+        fitView({ padding: 0.15 });
+      } else if (e.key === '+' || e.key === '=') {
+        e.preventDefault();
+        zoomIn();
+      } else if (e.key === '-' || e.key === '_') {
+        e.preventDefault();
+        zoomOut();
       }
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [toggleWireMode]);
+  }, [toggleWireMode, fitView, zoomIn, zoomOut]);
 
   const isValidConnection = (connection: Connection | Edge): boolean => {
     const targetHandle = connection.targetHandle ?? null;

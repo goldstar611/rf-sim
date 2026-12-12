@@ -46,6 +46,7 @@ const fft: BlockDef = {
   type: 'fft',
   label: 'FFT',
   category: 'utility',
+  key: 'f',
   inputs: [{ key: 'signal', label: 'signal', domain: 'time' }],
   outputs: [{ key: 'spectrum', label: 'spectrum', domain: 'freq' }],
   params: [

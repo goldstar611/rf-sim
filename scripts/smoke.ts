@@ -1,6 +1,6 @@
 import { evaluate } from '../src/engine/evaluate';
 import { fftInPlace } from '../src/engine/fft';
-import { defaultParams, registerBlock } from '../src/engine/registry';
+import { defaultParams, getBlock, registerBlock } from '../src/engine/registry';
 import '../src/engine/blocks';
 import { isSpectrum } from '../src/engine/types';
 import type { BlockDef, EngineEdge, EngineNode, EngineContext } from '../src/engine/types';
@@ -603,6 +603,47 @@ check('round-trip: keeps node name', reparsed?.nodes[0].data.name === 'Carrier')
 check('round-trip: keeps boolean param', reparsed?.nodes[1].data.params.peakNormalize === false);
 check('round-trip: keeps string param', reparsed?.nodes[2].data.params.size === '2048');
 check('round-trip: maxIdCounter = 3', reparsed !== null && maxIdCounter(reparsed) === 3);
+
+console.log('block chord keys:');
+const expectedKeys: Record<string, string> = {
+  sineSource: 's',
+  amModulator: 'a',
+  resampler: 'r',
+  add: 'a',
+  fft: 'f',
+  ifft: 'i',
+  timeGraph: 't',
+  freqGraph: 'f',
+};
+for (const [type, key] of Object.entries(expectedKeys)) {
+  check(`key '${key}' on ${type}`, getBlock(type)?.key === key);
+}
+
+const keyProbe: BlockDef = {
+  type: 'keyProbe',
+  label: 'Key Probe',
+  category: 'utility',
+  key: 'f',
+  inputs: [],
+  outputs: [],
+  params: [],
+  process: () => ({}),
+};
+let dupKeyThrew = false;
+try {
+  registerBlock({ ...keyProbe, type: 'keyProbeDup' });
+} catch {
+  dupKeyThrew = true;
+}
+check('duplicate chord key in a category throws', dupKeyThrew);
+
+let sameKeyOtherCategoryOk = true;
+try {
+  registerBlock({ ...keyProbe, type: 'keyProbeGraph', category: 'graph', key: 'a' });
+} catch {
+  sameKeyOtherCategoryOk = false;
+}
+check('same chord key in a different category is allowed', sameKeyOtherCategoryOk);
 
 if (failures > 0) {
   console.error(`\n${failures} check(s) failed`);

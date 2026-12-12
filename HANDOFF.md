@@ -6,6 +6,50 @@ invariants, block registry, conventions). This file only records what an
 agent would otherwise have to re-discover by reading every source file.
 When you finish a session, update both files.
 
+## Session: keyboard chords (add-block menus + view keys)
+
+Built the two-stage chord system from the open-items list (user-approved
+proposal), with the future-expansion policy folded in:
+
+- **Category rename**: `sink` → `graph` (types.ts union, timeGraph/freqGraph
+  defs, Toolbar `CATEGORY_ORDER`, all `--cat-sink`/`.cat-sink` CSS →
+  `-graph`) so the chord prefix `g` reads naturally.
+- **Registry**: `BlockDef.key?` chord letter; `registerBlock` throws on a
+  duplicate key within the same category (cross-category reuse is legal).
+  Keys assigned: sine `s`, AM `a`, resampler `r`, add `a`, FFT `f`,
+  IFFT `i`, time graph `t`, freq graph `f`.
+- **Chords (Toolbar.tsx)**: the first key opens the category dropdown as
+  immediate visible feedback, the second key adds the block; a category
+  prefix while a menu is open jumps straight to that menu. Closing:
+  Escape, outside mousedown, or a 2 s auto-close — but only for
+  keyboard-opened menus (`keyOpen` state); mouse-opened menus keep classic
+  no-timeout dropdown behavior. Unknown second keys are ignored silently
+  (Windows-accelerator style, menu stays open). A defect found during
+  testing: `m` + `a` added the AM block AND re-centered the canvas — App's
+  bare-key handler didn't know a chord was pending. Fix: a module-level
+  `chordPending` flag in `keyboard.ts` (`setChordPending` from the
+  Toolbar's `keyOpen` effect, `isChordPending()` checked by App.tsx before
+  handling `w`/`a`/`+`/`-`; Escape still exits wire mode).
+  `isEditableTarget` moved to shared `src/components/keyboard.ts`
+  (App.tsx imports it too).
+- **Windows-style labels**: the chord letter in every category button and
+  menu item is underlined + accent-colored (`.key-underline`, colored via
+  the category's `--cat`); `.key-cap` letter badge is the fallback when the
+  letter isn't in the label (`KeyLabel` helper in Toolbar.tsx).
+- **View keys (App.tsx)**: `a` fit view, `+`/`=` zoom in, `-`/`_` zoom out
+  (bare keys, modifier-guarded; ctrl/cmd deliberately reserved for the
+  browser — no ctrl+R fit view, that key is page reload).
+- **Future map documented in AGENTS.md** with user decisions baked in:
+  digital modulation as **separate blocks** — `m p` PSK, `m q` QAM,
+  `m f` FSK, `m o` OFDM (analog FM would take `m m`); fit view lives on
+  `a` because `f` is reserved for the planned `filter` category; planned
+  categories `noise`→`n`, `filter`→`f`, `channel`→`c`, `sync`→`y` appear
+  in dropdowns automatically via the registry, needing only `--cat-<name>`
+  CSS + the `BlockCategory` union.
+- Toolbar hint rewritten for the new keymap. Smoke +10 checks (the 8 block
+  keys, duplicate-key-in-category throw, cross-category key reuse);
+  **99 checks total**. Not yet verified visually in a browser.
+
 ## Session: Blackman-Harris window + auto-width selects
 
 User request (first open item from the list), with an explicit constraint:
@@ -405,13 +449,6 @@ the old `initial*` consts). Toolbar gained a **Reset** button (with a
   `parseDoc`). Nothing pending on this thread.
 - **`num()` clamping**: blocks fall back to defaults on NaN but do not clamp
   out-of-range values (knob UI clamps, direct param writes could bypass).
-- **Key chords for adding blocks (planned, user-requested)**: two-stage
-  shortcuts to add blocks from the keyboard, e.g. press `G` then `T` for a
-  time graph, `G` + `F` for freq graph, `S` + `S` for sine source. Needs a
-  small keymap (registry-derived category letter + block letter), a pending
-  first-key state with a brief timeout/Escape cancel, and a toast or hint
-  showing the pending prefix. Must not collide with the existing `w` wire
-  toggle or typing in inputs (`nodrag` fields).
 
 ## Environment quirks that cost us time
 
@@ -431,7 +468,7 @@ the old `initial*` consts). Toolbar gained a **Reset** button (with a
 ```bash
 npm run lint                 # oxlint, must be clean (no comments in code)
 npm run build                # tsc -b && vite build
-npx -y tsx scripts/smoke.ts  # 89 checks must pass
+npx -y tsx scripts/smoke.ts  # 99 checks must pass
 ```
 
 After adding/changing a block or engine behavior: update `AGENTS.md` in the
