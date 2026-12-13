@@ -1,6 +1,6 @@
 import { registerBlock } from '../registry';
 import type { BlockDef, EdgeSignal, EngineContext, ParamValue } from '../types';
-import { isSpectrum } from '../types';
+import { isSignal } from '../types';
 import { num } from '../params';
 
 const gain: BlockDef = {
@@ -19,7 +19,7 @@ const gain: BlockDef = {
     _ctx: EngineContext,
   ): Record<string, EdgeSignal | undefined> {
     const input = inputs.in;
-    if (!input || isSpectrum(input)) return {};
+    if (!input || !isSignal(input)) return {};
     const gainDb = num(params, 'gainDb', 0);
     const g = Math.pow(10, gainDb / 20);
     const n = input.samples.length;

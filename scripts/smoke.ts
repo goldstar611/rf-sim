@@ -2,7 +2,7 @@ import { evaluate } from '../src/engine/evaluate';
 import { fftInPlace } from '../src/engine/fft';
 import { defaultParams, getBlock, registerBlock } from '../src/engine/registry';
 import '../src/engine/blocks';
-import { isSpectrum } from '../src/engine/types';
+import { isSpectrogram, isSpectrum } from '../src/engine/types';
 import type { BlockDef, EngineEdge, EngineNode, EngineContext } from '../src/engine/types';
 import { createHistory, HISTORY_LIMIT, pushHistory, redoHistory, undoHistory } from '../src/state/history';
 import { maxIdCounter, parseDoc } from '../src/state/persistence';
@@ -1056,6 +1056,75 @@ try {
   sameKeyOtherCategoryOk = false;
 }
 check('same chord key in a different category is allowed', sameKeyOtherCategoryOk);
+
+console.log('STFT + waterfall:');
+check('stft registered with key t', getBlock('stft')?.key === 't');
+check('waterfallGraph registered with key w', getBlock('waterfallGraph')?.key === 'w');
+
+const toneNode: EngineNode = {
+  id: 'tone',
+  type: 'sineSource',
+  params: { ...defaultParams('sineSource'), frequency: (10 * 100000) / 256 },
+};
+const sgNodes: EngineNode[] = [
+  toneNode,
+  { id: 'stft', type: 'stft', params: defaultParams('stft') },
+  { id: 'waterfall', type: 'waterfallGraph', params: {} },
+];
+const sgEdges: EngineEdge[] = [
+  { id: 's1', source: 'tone', sourceHandle: 'signal', target: 'stft', targetHandle: 'signal' },
+  { id: 's2', source: 'stft', sourceHandle: 'spectrogram', target: 'waterfall', targetHandle: 'spectrogram' },
+];
+const sgEval = evaluate(sgNodes, sgEdges, ctx);
+check('STFT graph no errors', Object.keys(sgEval.errors).length === 0, JSON.stringify(sgEval.errors));
+const sgOut = sgEval.results.stft.spectrogram;
+check('STFT output is a spectrogram', isSpectrogram(sgOut));
+if (isSpectrogram(sgOut)) {
+  check('STFT frame count = 28', sgOut.frames.length === 28, `got ${sgOut.frames.length}`);
+  check('STFT frame size = 256', sgOut.fftSize === 256 && sgOut.frames[0].length === 512);
+  check('STFT hop = 64', sgOut.hopSize === 64);
+  const bins = sgOut.frames[0];
+  let peakK = 0;
+  let peak = 0;
+  for (let k = 0; k <= 128; k++) {
+    const re = bins[k * 2];
+    const im = bins[k * 2 + 1];
+    const mag = Math.sqrt(re * re + im * im) / 256;
+    if (mag > peak) {
+      peak = mag;
+      peakK = k;
+    }
+  }
+  check('STFT coherent tone peak bin = 10', peakK === 10, `got ${peakK}`);
+  check('STFT coherent tone peak magnitude ~0.5', Math.abs(peak - 0.5) < 0.02, `got ${peak.toFixed(4)}`);
+}
+check(
+  'waterfall graph has no outputs',
+  sgEval.results.waterfall !== undefined && Object.keys(sgEval.results.waterfall).length === 0,
+);
+const sgMissing = evaluate([{ id: 'stft', type: 'stft', params: defaultParams('stft') }], [], ctx);
+check('STFT missing input returns {}', Object.keys(sgMissing.results.stft).length === 0);
+
+const fallbackEval = evaluate(
+  [
+    toneNode,
+    { id: 'stft', type: 'stft', params: { ...defaultParams('stft'), size: '300', hop: '3' } },
+  ],
+  [sgEdges[0]],
+  ctx,
+);
+const fallbackOut = fallbackEval.results.stft.spectrogram;
+check(
+  'STFT invalid size/hop fall back to 256 and 64',
+  isSpectrogram(fallbackOut) && fallbackOut.fftSize === 256 && fallbackOut.hopSize === 64,
+);
+
+const wrongSink = evaluate(
+  [toneNode, sgNodes[1], { id: 'sink', type: 'freqGraph', params: {} }],
+  [sgEdges[0], { id: 's3', source: 'stft', sourceHandle: 'spectrogram', target: 'sink', targetHandle: 'spectrum' }],
+  ctx,
+);
+check('spectrogram into a freq port errors', (wrongSink.errors.sink ?? '').includes('domain mismatch'));
 
 console.log('history:');
 const histDoc = (id: string): PersistedDoc => ({

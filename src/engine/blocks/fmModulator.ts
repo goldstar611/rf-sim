@@ -1,6 +1,6 @@
 import { registerBlock } from '../registry';
 import type { BlockDef, EdgeSignal, EngineContext, ParamValue } from '../types';
-import { isSpectrum } from '../types';
+import { isSignal } from '../types';
 import { num } from '../params';
 
 function estimateTone(samples: Float32Array, n: number, sampleRate: number): { freq: number; amp: number; phase: number } {
@@ -46,7 +46,7 @@ const fmModulator: BlockDef = {
   ): Record<string, EdgeSignal> {
     const carrier = inputs.carrier;
     const message = inputs.message;
-    if (!carrier || !message || isSpectrum(carrier) || isSpectrum(message)) return {};
+    if (!carrier || !message || !isSignal(carrier) || !isSignal(message)) return {};
     const kf = num(params, 'deviation', 5000);
 
     const n = Math.min(carrier.samples.length, message.samples.length);

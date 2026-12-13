@@ -1,6 +1,6 @@
 import { registerBlock } from '../registry';
 import type { BlockDef, EdgeSignal, EngineContext, ParamValue } from '../types';
-import { isSpectrum } from '../types';
+import { isSignal } from '../types';
 import { num } from '../params';
 
 const amModulator: BlockDef = {
@@ -25,7 +25,7 @@ const amModulator: BlockDef = {
   ): Record<string, EdgeSignal> {
     const carrier = inputs.carrier;
     const message = inputs.message;
-    if (!carrier || !message || isSpectrum(carrier) || isSpectrum(message)) return {};
+    if (!carrier || !message || !isSignal(carrier) || !isSignal(message)) return {};
     const mu = num(params, 'modulationIndex', 0.8);
     const normalize = params.peakNormalize === true;
     const suppressed = params.suppressedCarrier === true;

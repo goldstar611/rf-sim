@@ -37,13 +37,16 @@ export interface WireSource {
   domain: SignalDomain;
 }
 
-export function converterForDomain(domain: SignalDomain): 'FFT' | 'IFFT' {
-  return domain === 'time' ? 'FFT' : 'IFFT';
+export function converterForDomain(domain: SignalDomain): 'FFT' | 'IFFT' | null {
+  if (domain === 'time') return 'FFT';
+  if (domain === 'freq') return 'IFFT';
+  return null;
 }
 
 export function domainMismatchMessage(source: SignalDomain, target: SignalDomain): string {
   const converter = converterForDomain(source);
-  return `domain mismatch: ${source} output into ${target} input — insert a ${converter} block to convert`;
+  const hint = converter ? ` — insert a ${converter} block to convert` : '';
+  return `domain mismatch: ${source} output into ${target} input${hint}`;
 }
 
 const WIRE_NO_OUTPUT = 'that block has no output ports';

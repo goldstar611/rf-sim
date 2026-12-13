@@ -33,17 +33,26 @@ network calls; the graph auto-saves to localStorage.
 ## Commands
 
 ```bash
-npm run dev      # Vite dev server with HMR
-npm run build    # tsc -b && vite build -> dist/ (static, offline-runnable artifact)
-npm run lint     # oxlint
-npm run preview  # serve dist/
-npx -y tsx scripts/smoke.ts   # engine smoke tests (plain `node` fails: extensionless imports)
+npm run dev         # Vite dev server with HMR
+npm run build       # tsc -b && vite build -> dist/ (static, offline-runnable artifact)
+npm run lint        # oxlint
+npm run preview     # serve dist/
+npm run smoke       # engine smoke tests (npx tsx scripts/smoke.ts)
+npm run smoke:store # Zustand store smoke tests (npx tsx scripts/store-smoke.ts)
 ```
 
-- There is no test framework; `scripts/smoke.ts` asserts engine correctness
-  (AM math vs closed-form reference, cycle detection, partial graphs, FFT
-  peak/round-trip/padding, domain mismatch) plus persistence (`parseDoc` /
-  `maxIdCounter`), and exits non-zero on failure.
+- There is no test framework; both scripts are hand-rolled assertion suites
+  with `check()` + non-zero exit on failure. Plain `node` fails on the
+  extensionless imports, so both run through `npx -y tsx`.
+- `scripts/smoke.ts` (182 checks) asserts engine correctness (AM math vs
+  closed-form reference, cycle detection, partial graphs, FFT/STFT peaks and
+  round-trips, domain mismatch) plus persistence (`parseDoc` / `maxIdCounter`)
+  and pure history helpers.
+- `scripts/store-smoke.ts` (25 checks) exercises the live Zustand store:
+  add/undo/redo, one step per gesture (knob/node drag), 400 ms coalescing for
+  name/settings, Reset/Import undoability, viewport excluded from history, and
+  STFT → waterfall wiring. It calls `process.exit()` so the store's autosave
+  timers cannot keep Node alive.
 - `dist/` output is fully static. Add `base: './'` to `vite.config.ts` if the
   artifact must open via `file://` (current build uses absolute paths).
 
@@ -55,6 +64,7 @@ src/engine/        pure DSP core (no React, no DOM)
   registry.ts      Map<type, BlockDef>; registerBlock/getBlock/listBlocks/defaultParams
   params.ts        shared num() param-coercion helper (used by blocks)
   fft.ts           in-place iterative radix-2 FFT (interleaved re/im pairs)
+  windows.ts       shared Hann / Blackman-Harris window samples
   evaluate.ts      topological evaluation of node/edge lists
   blocks/          block implementations, self-register on import
     sineSource.ts, amModulator.ts, resampler.ts, timeGraph.ts,
@@ -68,11 +78,13 @@ src/components/
   Knob.tsx         draggable SVG knob (log/linear, step, shift=fine, dblclick=reset)
   ParamControls.tsx knob/number/select/checkbox widgets from ParamDef
   TimePlot.tsx     canvas waveform with pan/zoom/autoscale
-  FrequencyPlot.tsx canvas spectrum (dB magnitude, autoscale toggle; wheel zoom + drag pan when off)
+   FrequencyPlot.tsx canvas spectrum (dB magnitude, autoscale toggle; wheel zoom + drag pan when off)
+   WaterfallPlot.tsx canvas spectrogram (time × frequency × dB, autoscale/pan/zoom)
   Toolbar.tsx      File/Edit menus + per-category add-block dropdowns + Fs/duration
   keyboard.ts      shared isEditableTarget helper (App.tsx + Toolbar.tsx keydown guards)
   Toast.tsx        transient error/warning toast (store-driven, auto-dismiss ~4.5s)
 scripts/smoke.ts   engine assertions (run with tsx)
+scripts/store-smoke.ts live Zustand store assertions (run with tsx)
 ```
 
 Data flow: user gesture -> store action -> `evaluate(nodes, edges, settings)`
@@ -81,17 +93,20 @@ sinks/plots.
 
 ## Engine contract
 
-- Two signal domains. `Signal` (time) = `{ samples: Float32Array, sampleRate,
+- Three signal domains. `Signal` (time) = `{ samples: Float32Array, sampleRate,
   duration }`; `duration` always equals the actual sample span
   (`samples.length / sampleRate`), not the requested ctx duration. `Spectrum`
   (freq) = `{ bins: Float32Array, fftSize, sampleRate }` where `bins` is
   interleaved re/im pairs (length `2 * fftSize`, bin k at `[2k], [2k+1]`).
-  Edge payloads are `EdgeSignal = Signal | Spectrum`; narrow with the
-  `isSpectrum()` guard (accepts `undefined`).
+  `Spectrogram` (spectrogram) = `{ frames: Float32Array[], fftSize, sampleRate,
+  hopSize }`, one interleaved re/im frame per time step (same bin layout as
+  `Spectrum`). Edge payloads are `EdgeSignal = Signal | Spectrum |
+  Spectrogram`; narrow with `isSignal()` / `isSpectrum()` / `isSpectrogram()`
+  (all accept `undefined`), or classify with `signalDomain()`.
 - `BlockDef.process(inputs, params, ctx) -> Record<string, EdgeSignal | undefined>`.
   Must be pure/synchronous. Return `{}` when required inputs are missing
   (partial graphs are legal, not errors).
-- Every `PortDef` carries `domain: 'time' | 'freq'`. `evaluate()` errors any
+- Every `PortDef` carries `domain: 'time' | 'freq' | 'spectrogram'`. `evaluate()` errors any
   node whose incoming signal's domain differs from the target port's declared
   domain (`errors[id] = 'domain mismatch (...)'`) and skips it;
   `isValidConnection` in App.tsx rejects cross-domain edges in the UI (it
@@ -105,7 +120,7 @@ sinks/plots.
   handle; rewiring requires deleting the existing edge first.
 - **Sample-rate policy (no implicit resampling):** `evaluate()` checks that
   all signals reaching one node share a single sample rate (domain mismatches
-  are caught first, so mixed time/freq inputs never reach this check); on
+  are caught first, so mixed-domain inputs never reach this check); on
   mismatch it sets `errors[id] = 'sample rate mismatch (...) — connect a
   resampler block'` and skips the node. The `resampler` block converts any input to
   `ctx.sampleRate` (pass-through when rates already match). Caveat: it uses
@@ -168,9 +183,11 @@ copy, and output length/rate/duration equal the input's. It is sample-based,
 so fractional delays round to the nearest sample (linear interpolation for
 fractional delay is a possible future upgrade).
 | `fft`         | FFT          | `utility`  | signal (time)      | spectrum (freq) | size (select 256–8192, powers of two, default 1024); window (select rectangular/hann/blackmanHarris, default rectangular) |
+| `stft`        | STFT         | `utility`  | signal (time)      | spectrogram     | size (select 256–8192, powers of two, default 256); window (select rectangular/hann/blackmanHarris, default hann); hop (select 1/2, 1/4, 1/8 of size, default 1/4) |
 | `ifft`        | IFFT         | `utility`  | spectrum (freq)    | signal (time)   | –                                                          |
 | `timeGraph`   | Time Graph   | `graph`    | signal             | –       | – (renders `TimePlot`)                                             |
 | `freqGraph`   | Freq Graph   | `graph`    | spectrum           | –       | – (renders `FrequencyPlot`)                                        |
+| `waterfallGraph` | Waterfall Graph | `graph` | spectrogram        | –       | – (renders `WaterfallPlot`)                                        |
 
 FFT/IFFT are explicit time↔frequency converters (not a hidden conversion
 inside the sink) so future frequency-domain processing — e.g. OFDM subcarrier
@@ -191,6 +208,18 @@ by 1/N. Display is 0…Fs/2 only (no fftshift); that is lossless for real
 signals (conjugate symmetry) but fftshift + a complex (I/Q) time domain are
 required before OFDM-style complex signals make sense.
 
+The `stft` block emits a `Spectrogram`: `hop = size / hopDivisor` with divisor
+2/4/8 (default 4), and the frame count is `floor((N − size) / hop) + 1`
+(one zero-padded frame if the input is shorter than `size`). Each frame is an
+FFT of `size` samples starting at `f * hop`, windowed over the *actual* frame
+length before zero-padding and divided by the window's coherent gain, so
+bin-centered tone magnitudes stay calibrated at A/2. Invalid `size` falls
+back to 256, invalid `window` to rectangular, invalid `hop` to 1/4.
+`waterfallGraph` renders it as time × frequency × dB (100 dB dynamic window
+relative to the visible peak); its `plot.view` uses `{ start, end }` in
+seconds and `yMin`/`yMax` in Hz. Time axis covers frame starts only (last
+frame's `size`-sample span is not added to the duration).
+
 Default graph (built in `store.ts`): carrier 1 kHz + message 100 Hz -> AM
 modulator (μ=0.8) -> time graph. Global settings default: Fs = 100 kHz,
 duration = 20 ms (N = 2000 samples).
@@ -210,8 +239,8 @@ duration = 20 ms (N = 2000 samples).
    `--cat-<name>` / `.cat-<name>` / `.tbtn.cat-<name>` rules in `index.css`
    (unknown categories fall back to blue) and extend the `BlockCategory`
    union in `types.ts`. Node width is 232 px unless you extend the
-   special-casing in `BlockNode.tsx` (`timeGraph` and `freqGraph` are
-   special-cased to render plots).
+   special-casing in `BlockNode.tsx` (`timeGraph`, `freqGraph` and
+   `waterfallGraph` are special-cased to render plots).
 4. Add engine assertions to `scripts/smoke.ts` and verify with
    `npx -y tsx scripts/smoke.ts`.
 
@@ -257,7 +286,8 @@ the chord letter in every label is underlined + accent-colored
 (`.key-underline`, colored via the category's `--cat`), with a `.key-cap`
 letter badge fallback when the letter isn't in the label. Current chords:
 `s s` sine, `s q` square, `m a` AM, `u r` resampler, `u a` add, `u f` FFT,
-`u i` IFFT, `g t` time graph, `g f` freq graph, `u m` multiply, `u g` gain,
+`u i` IFFT, `u t` STFT, `g t` time graph, `g f` freq graph, `g w` waterfall,
+`u m` multiply, `u g` gain,
 `f l` lowpass filter (first `filter`-category block; category accent red),
 `n a` noise (first `noise`-category block; category accent green),
 `c d` delay (first `channel`-category block; category accent purple).
@@ -297,8 +327,8 @@ highpass / `f b` bandpass / `f n` notch / `f r` FIR; channel `c a` AWGN /
 `c r` Rayleigh / `c i` Rician / `c m` multipath / `c f` CFO / `c p` phase
 noise / `c q` IQ imbalance / `c d` delay (shipped) / `c x` nonlinearity; sync
 `y c` carrier recovery / `y t` timing recovery / `y a` AGC / `y e`
-equalizer; graph `g c` constellation / `g e` eye diagram / `g w` waterfall
-/ `g m` meter; utility `u m` multiply / `u g` gain. Note:
+equalizer; graph `g c` constellation / `g e` eye diagram / `g m` meter
+(`g w` waterfall shipped); utility `u m` multiply / `u g` gain. Note:
 constellation/eye/PSK/QAM/OFDM depend on the deferred complex (I/Q)
 time-domain `Signal` variant; colored noise, filters, and channel
 impairments work on the current real-signal engine.
@@ -339,16 +369,18 @@ impairments work on the current real-signal engine.
   1. `onConnectEnd` in App.tsx fires for rejected drops with
      `FinalConnectionState.isValid === false` and both handles present
      (verified against v13 source: hovering an already-wired handle also sets
-     `toHandle` with `isValid: false`, since `toHandle` is populated even when
-     `connectable`/`connectableend` classes are missing). It toasts
-     "domain mismatch — insert a FFT/IFFT block" (helpers
-     `domainMismatchMessage` / `converterForDomain` in store.ts) or
-     "input already wired" (`WIRE_ALREADY_WIRED`). Handles are normalized by
-     their `type` field first (dragging from an input handle to an output
-     handle is legal in React Flow, so `fromHandle` is not always the source).
-  2. Ports are color-coded by domain: `port-time` (blue `--dom-time`) vs
-     `port-freq` (orange `--dom-freq`) classes on the `Handle`, plus a
-     dot legend in the toolbar (`domain-legend`).
+      `toHandle` with `isValid: false`, since `toHandle` is populated even when
+      `connectable`/`connectableend` classes are missing). It toasts
+      "domain mismatch …" (helpers `domainMismatchMessage` /
+      `converterForDomain` in store.ts, with an FFT/IFFT hint only for
+      time↔freq mismatches) or "input already wired" (`WIRE_ALREADY_WIRED`).
+      Handles are normalized by their `type` field first (dragging from an
+      input handle to an output handle is legal in React Flow, so
+      `fromHandle` is not always the source).
+   2. Ports are color-coded by domain: `port-time` (blue `--dom-time`),
+      `port-freq` (orange `--dom-freq`) and `port-spectrogram` (pink
+      `--dom-spectrogram`) classes on the `Handle`, plus a dot legend in the
+      toolbar (`domain-legend`).
   3. During a connection drag, the `Port` sub-component in BlockNode.tsx
      subscribes per-handle via `useConnection` (selector returns the hovered
      handle's `isValid` or `null` — primitives only, so re-renders are limited
@@ -372,11 +404,12 @@ impairments work on the current real-signal engine.
   validates with `parseDoc`, and `loadGraph` swaps in the graph (counter
   restored via `maxIdCounter`); toasts report success or failure reason.
   Per-node **plot view state** (`auto`, `panY`, `view {start, end, yMin?, yMax?}`
-  — time plots in seconds, freq plots in Hz, y-range in V / dB) persists
+  — time plots in seconds, freq plots in Hz, y-range in V / dB; waterfall
+  `start`/`end` are seconds and `yMin`/`yMax` are Hz) persists
   the same way: it lives in
   `BlockNodeData.plot` / `PersistedNode.data.plot`, set via the `setPlotState`
-  action (no re-evaluation), and `TimePlot`/`FrequencyPlot` are fully
-  controlled by it (no local autoscale/zoom state). **Y freeze:** while
+  action (no re-evaluation), and `TimePlot`/`FrequencyPlot`/`WaterfallPlot`
+  are fully controlled by it (no local autoscale/zoom state). **Y freeze:** while
   `auto` is on, Y autoscales to the visible window; disabling autoscale
   (or the first pan/shift+wheel interaction in manual mode) captures the
   currently computed Y range into `view.yMin`/`view.yMax` and freezes it —
@@ -393,9 +426,13 @@ impairments work on the current real-signal engine.
   the button also doubles
   as an escape hatch from a bad zoom — the next disable re-captures a
   fresh Y range from the full span. `parseDoc` sanitizes `plot` per
-  node (drops inverted/non-finite Y pairs) and silently drops malformed
-  values (old docs without `plot` or `yMin`/`yMax` load as before, so no
-  version bump was needed). The canvas
+   node (drops inverted/non-finite Y pairs) and silently drops malformed
+   values (old docs without `plot` or `yMin`/`yMax` load as before, so no
+   version bump was needed). `WaterfallPlot` uses the same `view` fields with
+   time on X and frequency on Y: its autoscale toggle captures the full
+   duration / Nyquist range, drag pans time only by default (the `pan y`
+   button in manual mode makes drag pan frequency too, cursor `move`), and
+   shift+wheel zooms frequency. The canvas
   **viewport** (`{x, y, zoom}`) persists the same way as an optional
   doc-level field: `setViewport` stores it (via `onMoveEnd` in App.tsx), and
   on load the ReactFlow gets it as `defaultViewport` with `fitView` disabled;

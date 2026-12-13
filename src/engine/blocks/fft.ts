@@ -1,7 +1,8 @@
 import { registerBlock } from '../registry';
 import type { BlockDef, EdgeSignal, EngineContext, ParamValue } from '../types';
-import { isSpectrum } from '../types';
+import { isSignal } from '../types';
 import { fftInPlace } from '../fft';
+import { windowSamples } from '../windows';
 
 const MIN_SIZE = 256;
 const MAX_SIZE = 8192;
@@ -12,34 +13,6 @@ function fftSize(params: Record<string, ParamValue>): number {
   if (!Number.isInteger(v) || v < MIN_SIZE || v > MAX_SIZE) return DEFAULT_SIZE;
   if ((v & (v - 1)) !== 0) return DEFAULT_SIZE;
   return v;
-}
-
-function hannWindow(n: number): Float32Array {
-  const w = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    w[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (n - 1)));
-  }
-  return w;
-}
-
-function blackmanHarrisWindow(n: number): Float32Array {
-  const w = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    const t = (2 * Math.PI * i) / (n - 1);
-    w[i] =
-      0.35875 -
-      0.48829 * Math.cos(t) +
-      0.14128 * Math.cos(2 * t) -
-      0.01168 * Math.cos(3 * t);
-  }
-  return w;
-}
-
-function windowSamples(kind: ParamValue, n: number): Float32Array | undefined {
-  if (n <= 1) return undefined;
-  if (kind === 'hann') return hannWindow(n);
-  if (kind === 'blackmanHarris') return blackmanHarrisWindow(n);
-  return undefined;
 }
 
 const fft: BlockDef = {
@@ -78,7 +51,7 @@ const fft: BlockDef = {
     _ctx: EngineContext,
   ): Record<string, EdgeSignal | undefined> {
     const sig = inputs.signal;
-    if (!sig || isSpectrum(sig)) return {};
+    if (!sig || !isSignal(sig)) return {};
     const size = fftSize(params);
     const reim = new Float32Array(size * 2);
     const samples = sig.samples;

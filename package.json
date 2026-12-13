@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "smoke": "npx -y tsx scripts/smoke.ts",
+    "smoke:store": "npx -y tsx scripts/store-smoke.ts"
   },
   "dependencies": {
     "@xyflow/react": "^13.0.3",

@@ -1,6 +1,6 @@
 import { registerBlock } from '../registry';
 import type { BlockDef, EdgeSignal, EngineContext, ParamValue } from '../types';
-import { isSpectrum } from '../types';
+import { isSignal } from '../types';
 import { num } from '../params';
 
 const MIN_TAPS = 7;
@@ -72,7 +72,7 @@ const lowpassFilter: BlockDef = {
     _ctx: EngineContext,
   ): Record<string, EdgeSignal | undefined> {
     const input = inputs.in;
-    if (!input || isSpectrum(input)) return {};
+    if (!input || !isSignal(input)) return {};
     const n = input.samples.length;
     const cutoff = num(params, 'cutoff', 4000);
     if (cutoff >= input.sampleRate / 2) {

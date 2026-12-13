@@ -11,5 +11,7 @@ import './delay';
 import './multiply';
 import './timeGraph';
 import './fft';
+import './stft';
 import './ifft';
 import './freqGraph';
+import './waterfallGraph';

@@ -1,8 +1,17 @@
 import { Handle, Position, useConnection, type NodeProps } from '@xyflow/react';
 import { getBlock } from '../engine/registry';
-import { isSpectrum, type EdgeSignal, type Signal, type SignalDomain, type Spectrum } from '../engine/types';
+import {
+  isSignal,
+  isSpectrogram,
+  type EdgeSignal,
+  type Signal,
+  type SignalDomain,
+  type Spectrogram,
+  type Spectrum,
+} from '../engine/types';
 import { useRFStore, type BlockFlowNode } from '../state/store';
 import { FrequencyPlot } from './FrequencyPlot';
+import { WaterfallPlot } from './WaterfallPlot';
 import { ParamControls } from './ParamControls';
 import { TimePlot } from './TimePlot';
 
@@ -12,11 +21,15 @@ const GRAPH_PLOT_W = 576;
 const GRAPH_PLOT_H = 280;
 
 function asTime(sig: EdgeSignal | undefined): Signal | undefined {
-  return !isSpectrum(sig) ? sig : undefined;
+  return isSignal(sig) ? sig : undefined;
 }
 
 function asSpectrum(sig: EdgeSignal | undefined): Spectrum | undefined {
-  return isSpectrum(sig) ? sig : undefined;
+  return sig !== undefined && 'bins' in sig ? sig : undefined;
+}
+
+function asSpectrogram(sig: EdgeSignal | undefined): Spectrogram | undefined {
+  return isSpectrogram(sig) ? sig : undefined;
 }
 
 interface PortProps {
@@ -78,7 +91,8 @@ export function BlockNode({ id, data, selected }: NodeProps<BlockFlowNode>) {
 
   const isTimeGraph = def.type === 'timeGraph';
   const isFreqGraph = def.type === 'freqGraph';
-  const isGraph = isTimeGraph || isFreqGraph;
+  const isWaterfallGraph = def.type === 'waterfallGraph';
+  const isGraph = isTimeGraph || isFreqGraph || isWaterfallGraph;
   const width = isGraph ? GRAPH_WIDTH : NODE_WIDTH;
   const inLabelled = def.inputs.length > 1;
   const outLabelled = def.outputs.length > 1;
@@ -142,6 +156,14 @@ export function BlockNode({ id, data, selected }: NodeProps<BlockFlowNode>) {
         ) : isFreqGraph ? (
           <FrequencyPlot
             spectrum={asSpectrum(input?.spectrum)}
+            width={GRAPH_PLOT_W}
+            height={GRAPH_PLOT_H}
+            state={data.plot}
+            onChange={(plot) => setPlotState(id, plot)}
+          />
+        ) : isWaterfallGraph ? (
+          <WaterfallPlot
+            spectrogram={asSpectrogram(input?.spectrogram)}
             width={GRAPH_PLOT_W}
             height={GRAPH_PLOT_H}
             state={data.plot}

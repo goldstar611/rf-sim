@@ -6,6 +6,44 @@ invariants, block registry, conventions). This file only records what an
 agent would otherwise have to re-discover by reading every source file.
 When you finish a session, update both files.
 
+## Session: STFT + waterfall graph
+
+- **Third signal domain**: `Spectrogram { frames: Float32Array[], fftSize,
+  sampleRate, hopSize }` added to `EdgeSignal`; `SignalDomain` is now
+  `'time' | 'freq' | 'spectrogram'`. New guards `isSignal`/`isSpectrogram`
+  and `signalDomain()` classify payloads; `evaluate()` uses the helper so
+  spectrograms cannot reach time/freq ports (and vice versa). All time blocks
+  now reject non-`Signal` payloads with `isSignal()` instead of just
+  `isSpectrum()`. `converterForDomain` returns `null` for spectrogram, so
+  mismatch toasts only suggest FFT/IFFT for time↔freq.
+- **Shared windows**: Hann / Blackman-Harris construction moved from `fft.ts`
+  into `src/engine/windows.ts`; both FFT and STFT import it.
+- **New blocks**: `stft` (`u t`, utility, time→spectrogram) computes one FFT
+  per hop window over the actual frame samples (coherent-gain normalized),
+  `size` 256–8192 default 256, `window` default hann, `hop` 1/2/1/4/1/8 of
+  size default 1/4; frame count `floor((N−size)/hop)+1`, one zero-padded
+  frame if shorter. `waterfallGraph` (`g w`, graph) is a spectrogram sink
+  rendering `WaterfallPlot`. Both registered in `blocks/index.ts`; keys `t`
+  (utility) and `w` (graph) were free.
+- **WaterfallPlot**: time × frequency × dB canvas, heat palette with a 100 dB
+  window relative to the visible peak, autoscale toggle, `pan y` button (manual
+  mode only) that makes drag pan frequency in addition to time (default drag
+  is time-only, cursor `move` when active), and wheel/shift+wheel zoom
+  (time X, frequency Y). Uses `PersistedPlot.view` (`start`/`end` seconds,
+  `yMin`/`yMax` Hz) plus `panY`, and the same gesture hooks as the other plots
+  for single-step undo. `BlockNode` special-cases it to 600 px graph width.
+  Port color `--dom-spectrogram` (pink) + toolbar legend.
+- Smoke +13 checks (registration/keys, frame count/bin/hop, coherent-tone
+  peak calibration, no-output sink, missing input, invalid param fallback,
+  cross-domain error); **182 checks total**. Lint + build clean.
+- The ad-hoc store probes used during undo/redo and STFT work were promoted
+  into `scripts/store-smoke.ts` (25 checks) and exposed as
+  `npm run smoke:store`; it keeps the hand-rolled `check()` style, uses
+  relative imports, and `process.exit()`es so autosave timers cannot hang
+  Node. Engine smoke stays pure (no store/React imports).
+- Browser verification still pending: STFT → Waterfall wiring via drag/wire
+  tool, port colors, waterfall pan/zoom/autoscale, and undo of a plot drag.
+
 ## Session: undo/redo + File/Edit menus
 
 - **New `src/state/history.ts`**: pure `createHistory`/`pushHistory`/`undoHistory`/`redoHistory`
@@ -607,8 +645,10 @@ the old `initial*` consts). Toolbar gained a **Reset** button (with a
   complex time-domain `Signal` variant plus fftshift display. `Spectrum` bins
   are already complex, so frequency-domain subcarrier mapping could be built
   today without the time-domain work.
-- **FFT is single-frame**: takes the first `size` samples of its input; no
-  framing/overlap/STFT. Frame-based analysis is the natural next step.
+- **FFT is single-frame**: takes the first `size` samples of its input; the
+  separate `stft` block now handles framing into a spectrogram. Possible
+  follow-ups: configurable overlap beyond 1/2–1/8 size, reassignment, or
+  frequency-domain processing on individual frames.
 - **UI cleanup deferred by user** (good work, later session):
 - **Parameterless blocks look clipped**: `resampler` (no params) renders a
   ~30 px node while `PORT_TOP = 46` puts its handles below the node edge.
@@ -645,7 +685,8 @@ the old `initial*` consts). Toolbar gained a **Reset** button (with a
 ```bash
 npm run lint                 # oxlint, must be clean (no comments in code)
 npm run build                # tsc -b && vite build
-npx -y tsx scripts/smoke.ts  # 169 checks must pass
+npm run smoke                # engine smoke: 182 checks must pass
+npm run smoke:store          # store smoke: 25 checks must pass
 ```
 
 After adding/changing a block or engine behavior: update `AGENTS.md` in the

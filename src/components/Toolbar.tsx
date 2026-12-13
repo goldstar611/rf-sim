@@ -372,6 +372,8 @@ export function Toolbar() {
         time
         <span className="legend-dot dot-freq" />
         freq
+        <span className="legend-dot dot-spectrogram" />
+        spectrogram
       </span>
     </div>
   );

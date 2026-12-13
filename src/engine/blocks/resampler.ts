@@ -1,6 +1,6 @@
 import { registerBlock } from '../registry';
 import type { BlockDef, EdgeSignal, EngineContext, ParamValue } from '../types';
-import { isSpectrum } from '../types';
+import { isSignal } from '../types';
 
 const resampler: BlockDef = {
   type: 'resampler',
@@ -16,7 +16,7 @@ const resampler: BlockDef = {
     ctx: EngineContext,
   ): Record<string, EdgeSignal | undefined> {
     const sig = inputs.signal;
-    if (!sig || isSpectrum(sig)) return {};
+    if (!sig || !isSignal(sig)) return {};
     if (sig.sampleRate === ctx.sampleRate) return { signal: sig };
     const outN = Math.max(1, Math.round(ctx.sampleRate * sig.duration));
     const out = new Float32Array(outN);

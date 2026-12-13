@@ -10,12 +10,34 @@ export interface Spectrum {
   sampleRate: number;
 }
 
-export type SignalDomain = 'time' | 'freq';
+export interface Spectrogram {
+  frames: Float32Array[];
+  fftSize: number;
+  sampleRate: number;
+  hopSize: number;
+}
 
-export type EdgeSignal = Signal | Spectrum;
+export type SignalDomain = 'time' | 'freq' | 'spectrogram';
+
+export type EdgeSignal = Signal | Spectrum | Spectrogram;
 
 export function isSpectrum(sig: EdgeSignal | undefined): sig is Spectrum {
   return sig !== undefined && 'bins' in sig;
+}
+
+export function isSpectrogram(sig: EdgeSignal | undefined): sig is Spectrogram {
+  return sig !== undefined && 'frames' in sig;
+}
+
+export function isSignal(sig: EdgeSignal | undefined): sig is Signal {
+  return sig !== undefined && 'samples' in sig;
+}
+
+export function signalDomain(sig: EdgeSignal | undefined): SignalDomain | undefined {
+  if (!sig) return undefined;
+  if (isSpectrum(sig)) return 'freq';
+  if (isSpectrogram(sig)) return 'spectrogram';
+  return 'time';
 }
 
 export type ParamValue = number | string | boolean;

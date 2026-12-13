@@ -1,6 +1,6 @@
 import { getBlock } from './registry';
 import type { EdgeSignal, EngineContext, EngineEdge, EngineNode, EvalResult } from './types';
-import { isSpectrum } from './types';
+import { signalDomain } from './types';
 
 export function evaluate(
   nodes: EngineNode[],
@@ -70,7 +70,7 @@ export function evaluate(
     for (const p of def.inputs) {
       const sig = inputs[p.key];
       if (!sig) continue;
-      const domain = isSpectrum(sig) ? 'freq' : 'time';
+      const domain = signalDomain(sig);
       if (domain !== p.domain) {
         domainError = `domain mismatch (${domain} signal into '${p.key}' ${p.domain} port)`;
         break;
