@@ -59,6 +59,7 @@ export function Toolbar() {
   const addNode = useRFStore((s) => s.addNode);
   const wireMode = useRFStore((s) => s.wireMode);
   const wireSource = useRFStore((s) => s.wireSource);
+  const toggleWireMode = useRFStore((s) => s.toggleWireMode);
   const settings = useRFStore((s) => s.settings);
   const setSettings = useRFStore((s) => s.setSettings);
   const resetGraph = useRFStore((s) => s.resetGraph);
@@ -285,6 +286,18 @@ export function Toolbar() {
           </div>
         )}
       </div>
+
+      <button
+        className={`tbtn ${wireMode ? 'on' : ''}`}
+        aria-pressed={wireMode}
+        title="Wire tool (w)"
+        onClick={() => {
+          close();
+          toggleWireMode();
+        }}
+      >
+        <KeyLabel label="Wire" chord="w" />
+      </button>
 
       {categories.map((cat) => (
         <div key={cat} className={`tdrop cat-${cat} ${open === cat ? 'open' : ''}`}>

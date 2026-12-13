@@ -80,7 +80,7 @@ src/components/
   TimePlot.tsx     canvas waveform with pan/zoom/autoscale
    FrequencyPlot.tsx canvas spectrum (dB magnitude, autoscale toggle; wheel zoom + drag pan when off)
    WaterfallPlot.tsx canvas spectrogram (time × frequency × dB, autoscale/pan/zoom)
-  Toolbar.tsx      File/Edit menus + per-category add-block dropdowns + Fs/duration
+  Toolbar.tsx      File/Edit menus + Wire button + per-category add-block dropdowns + Fs/duration
   keyboard.ts      shared isEditableTarget helper (App.tsx + Toolbar.tsx keydown guards)
   Toast.tsx        transient error/warning toast (store-driven, auto-dismiss ~4.5s)
 scripts/smoke.ts   engine assertions (run with tsx)

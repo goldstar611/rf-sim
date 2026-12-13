@@ -161,6 +161,11 @@ body {
   border-color: var(--blue);
 }
 
+.tbtn.on {
+  border-color: var(--blue);
+  color: var(--blue);
+}
+
 .tbtn.cat-source:hover {
   border-color: var(--cat-source);
 }
