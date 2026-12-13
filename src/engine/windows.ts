@@ -27,3 +27,13 @@ export function windowSamples(kind: ParamValue, n: number): Float32Array | undef
   if (kind === 'blackmanHarris') return blackmanHarrisWindow(n);
   return undefined;
 }
+
+export function normalizedWindowSamples(kind: ParamValue, n: number): Float32Array | undefined {
+  const w = windowSamples(kind, n);
+  if (!w) return undefined;
+  let sum = 0;
+  for (let i = 0; i < n; i++) sum += w[i];
+  const scale = n / sum;
+  for (let i = 0; i < n; i++) w[i] *= scale;
+  return w;
+}

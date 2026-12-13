@@ -2,7 +2,7 @@ import { fftInPlace } from '../fft';
 import { registerBlock } from '../registry';
 import type { BlockDef, EdgeSignal, EngineContext, ParamValue } from '../types';
 import { isSignal } from '../types';
-import { windowSamples } from '../windows';
+import { normalizedWindowSamples } from '../windows';
 
 const MIN_SIZE = 256;
 const MAX_SIZE = 8192;
@@ -70,20 +70,14 @@ const stft: BlockDef = {
     const samples = sig.samples;
     const frameCount =
       samples.length < size ? 1 : Math.floor((samples.length - size) / hop) + 1;
+    const win = normalizedWindowSamples(params.window, Math.min(size, samples.length));
     const frames: Float32Array[] = [];
     for (let f = 0; f < frameCount; f++) {
       const start = f * hop;
       const reim = new Float32Array(size * 2);
       const n = Math.min(size, samples.length - start);
-      const w = windowSamples(params.window, n);
-      if (w) {
-        let sum = 0;
-        for (let i = 0; i < n; i++) {
-          reim[i * 2] = samples[start + i] * w[i];
-          sum += w[i];
-        }
-        const gain = sum / n;
-        for (let i = 0; i < n; i++) reim[i * 2] /= gain;
+      if (win) {
+        for (let i = 0; i < n; i++) reim[i * 2] = samples[start + i] * win[i];
       } else {
         for (let i = 0; i < n; i++) reim[i * 2] = samples[start + i];
       }
