@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Spectrum } from '../engine/types';
 import type { PersistedPlot } from '../state/persistence';
+import { useRFStore } from '../state/store';
 
 interface FrequencyPlotProps {
   spectrum?: Spectrum;
@@ -68,6 +69,8 @@ export function FrequencyPlot({ spectrum, width, height, state, onChange }: Freq
   const panY = state?.panY ?? false;
   const [panning, setPanning] = useState(false);
   const drag = useRef<{ startX: number; startY: number; f0: number; f1: number; yMin: number; yMax: number } | null>(null);
+  const beginGesture = useRFStore((s) => s.beginGesture);
+  const endGesture = useRFStore((s) => s.endGesture);
 
   const pw = width - MARGIN.left - MARGIN.right;
   const ph = height - MARGIN.top - MARGIN.bottom;
@@ -231,6 +234,7 @@ export function FrequencyPlot({ spectrum, width, height, state, onChange }: Freq
         onPointerDown={(e) => {
           if (auto || !spectrum) return;
           e.currentTarget.setPointerCapture(e.pointerId);
+          beginGesture();
           const cur = view ?? { start: 0, end: nyquist };
           const stored = frozenY(view);
           const y =
@@ -265,6 +269,12 @@ export function FrequencyPlot({ spectrum, width, height, state, onChange }: Freq
         onPointerUp={() => {
           drag.current = null;
           setPanning(false);
+          endGesture();
+        }}
+        onPointerCancel={() => {
+          drag.current = null;
+          setPanning(false);
+          endGesture();
         }}
       />
       <div className="plot-btns">

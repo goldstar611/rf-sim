@@ -12,6 +12,7 @@ import { evaluate } from '../engine/evaluate';
 import { defaultParams, getBlock } from '../engine/registry';
 import type { EdgeSignal, EngineEdge, EngineNode, ParamValue, SignalDomain } from '../engine/types';
 import '../engine/blocks';
+import { createHistory, pushHistory, redoHistory, undoHistory, type HistoryState } from './history';
 import { clearDoc, maxIdCounter, readDoc, writeDoc } from './persistence';
 import type { PersistedDoc, PersistedEdge, PersistedNode, PersistedPlot } from './persistence';
 import type { Viewport } from '@xyflow/react';
@@ -63,7 +64,13 @@ interface RFStore {
   inputs: Record<string, Record<string, EdgeSignal | undefined>>;
   errors: Record<string, string>;
   toast: string | null;
+  canUndo: boolean;
+  canRedo: boolean;
   showToast: (message: string) => void;
+  undo: () => void;
+  redo: () => void;
+  beginGesture: () => void;
+  endGesture: () => void;
   onNodesChange: (changes: NodeChangeset<BlockFlowNode>) => void;
   onEdgesChange: (changes: EdgeChangeset<Edge>) => void;
   onConnect: (connection: Connection) => void;
@@ -241,6 +248,10 @@ export const viewportRestored: boolean = persisted?.viewport !== undefined;
 
 const initialEval = evaluate(toEngineNodes(initialNodes), toEngineEdges(initialEdges), initialSettings);
 
+let history: HistoryState = createHistory(buildDoc(initialSettings, initialNodes, initialEdges, undefined));
+let gestureStartDoc: PersistedDoc | null = null;
+let coalesceTimer: ReturnType<typeof setTimeout> | null = null;
+
 export const useRFStore = create<RFStore>((set, get) => ({
   nodes: initialNodes,
   edges: initialEdges,
@@ -252,6 +263,8 @@ export const useRFStore = create<RFStore>((set, get) => ({
   inputs: initialEval.inputs,
   errors: initialEval.errors,
   toast: null,
+  canUndo: false,
+  canRedo: false,
 
   showToast: (message) => {
     if (toastTimer) clearTimeout(toastTimer);
@@ -259,14 +272,51 @@ export const useRFStore = create<RFStore>((set, get) => ({
     toastTimer = setTimeout(() => set({ toast: null }), 4500);
   },
 
+  undo: () => {
+    flushCoalesce();
+    if (gestureStartDoc) return;
+    const step = undoHistory(history);
+    if (!step) return;
+    history = step.history;
+    set({ ...applyDoc(step.doc), ...syncFlags() });
+  },
+
+  redo: () => {
+    flushCoalesce();
+    if (gestureStartDoc) return;
+    const step = redoHistory(history);
+    if (!step) return;
+    history = step.history;
+    set({ ...applyDoc(step.doc), ...syncFlags() });
+  },
+
+  beginGesture,
+  endGesture,
+
   onNodesChange: (changes) => {
     const before = get().nodes;
     const nodes = changes.applyTo(before);
-    if (isStructuralChange(before, nodes)) {
+    let startingDrag = false;
+    let endingDrag = false;
+    for (const change of changes) {
+      if (change.type === 'position') {
+        if (change.dragging === true) startingDrag = true;
+        else if (gestureStartDoc) endingDrag = true;
+      }
+    }
+    if (startingDrag && !gestureStartDoc) beginGesture();
+    const structural = isStructuralChange(before, nodes);
+    if (structural && gestureStartDoc) endingDrag = true;
+    let patch: Partial<RFStore> = { nodes };
+    if (structural) {
       const { results, inputs, errors } = evaluate(toEngineNodes(nodes), toEngineEdges(get().edges), get().settings);
-      set({ nodes, results, inputs, errors });
+      patch = { nodes, results, inputs, errors };
+    }
+    if (gestureStartDoc || startingDrag) {
+      set(patch);
+      if (endingDrag) endGesture();
     } else {
-      set({ nodes });
+      set(withHistory(patch));
     }
   },
 
@@ -275,14 +325,14 @@ export const useRFStore = create<RFStore>((set, get) => ({
     const edges = changes.applyTo(before);
     if (isStructuralChange(before, edges)) {
       const { results, inputs, errors } = evaluate(toEngineNodes(get().nodes), toEngineEdges(edges), get().settings);
-      set({ edges, results, inputs, errors });
+      set(withHistory({ edges, results, inputs, errors }));
     } else {
       set({ edges });
     }
   },
 
   onConnect: (connection) => {
-    set(commitConnection(connection));
+    set(withHistory(commitConnection(connection)));
   },
 
   toggleWireMode: () => {
@@ -325,12 +375,14 @@ export const useRFStore = create<RFStore>((set, get) => ({
       return;
     }
     set(
-      commitConnection({
-        source: wireSource.nodeId,
-        sourceHandle: wireSource.handle,
-        target: nodeId,
-        targetHandle: inPort.key,
-      }),
+      withHistory(
+        commitConnection({
+          source: wireSource.nodeId,
+          sourceHandle: wireSource.handle,
+          target: nodeId,
+          targetHandle: inPort.key,
+        }),
+      ),
     );
   },
 
@@ -343,7 +395,7 @@ export const useRFStore = create<RFStore>((set, get) => ({
     };
     const nodes = [...get().nodes, node];
     const { results, inputs, errors } = evaluate(toEngineNodes(nodes), toEngineEdges(get().edges), get().settings);
-    set({ nodes, results, inputs, errors });
+    set(withHistory({ nodes, results, inputs, errors }));
   },
 
   setParam: (nodeId, key, value) => {
@@ -351,17 +403,21 @@ export const useRFStore = create<RFStore>((set, get) => ({
       n.id === nodeId ? { ...n, data: { ...n.data, params: { ...n.data.params, [key]: value } } } : n,
     );
     const { results, inputs, errors } = evaluate(toEngineNodes(nodes), toEngineEdges(get().edges), get().settings);
-    set({ nodes, results, inputs, errors });
+    const patch = { nodes, results, inputs, errors };
+    if (gestureStartDoc) set(patch);
+    else set(withHistory(patch));
   },
 
   setName: (nodeId, name) => {
     const nodes = get().nodes.map((n) => (n.id === nodeId ? { ...n, data: { ...n.data, name } } : n));
     set({ nodes });
+    coalesceCommit();
   },
 
   setPlotState: (nodeId, plot) => {
     const nodes = get().nodes.map((n) => (n.id === nodeId ? { ...n, data: { ...n.data, plot } } : n));
     set({ nodes });
+    if (!gestureStartDoc) coalesceCommit();
   },
 
   setViewport: (viewport) => {
@@ -372,6 +428,7 @@ export const useRFStore = create<RFStore>((set, get) => ({
     const settings = { ...get().settings, ...patch };
     const { results, inputs, errors } = evaluate(toEngineNodes(get().nodes), toEngineEdges(get().edges), settings);
     set({ settings, results, inputs, errors });
+    coalesceCommit();
   },
 
   resetGraph: () => {
@@ -381,17 +438,19 @@ export const useRFStore = create<RFStore>((set, get) => ({
       toEngineEdges(defaultEdges),
       defaultSettings,
     );
-    set({
-      nodes: defaultNodes,
-      edges: defaultEdges,
-      settings: defaultSettings,
-      viewport: undefined,
-      results,
-      inputs,
-      errors,
-      wireMode: false,
-      wireSource: null,
-    });
+    set(
+      withHistory({
+        nodes: defaultNodes,
+        edges: defaultEdges,
+        settings: defaultSettings,
+        viewport: undefined,
+        results,
+        inputs,
+        errors,
+        wireMode: false,
+        wireSource: null,
+      }),
+    );
   },
 
   exportGraph: () => {
@@ -408,32 +467,74 @@ export const useRFStore = create<RFStore>((set, get) => ({
   },
 
   loadGraph: (doc) => {
-    nodeCounter = Math.max(nodeCounter, maxIdCounter(doc));
-    const nextNodes = docToNodes(doc.nodes);
-    const nextEdges = docToEdges(doc.edges);
-    const { results, inputs, errors } = evaluate(
-      toEngineNodes(nextNodes),
-      toEngineEdges(nextEdges),
-      doc.settings,
-    );
-    set({
-      nodes: nextNodes,
-      edges: nextEdges,
-      settings: doc.settings,
-      viewport: doc.viewport ?? get().viewport,
-      results,
-      inputs,
-      errors,
-      wireMode: false,
-      wireSource: null,
-    });
+    set(withHistory({ ...applyDoc(doc), viewport: doc.viewport ?? get().viewport }));
   },
 }));
+
+function snapshotDoc(state: RFStore): PersistedDoc {
+  return buildDoc(state.settings, state.nodes, state.edges, undefined);
+}
+
+function currentDoc(): PersistedDoc {
+  return snapshotDoc(useRFStore.getState());
+}
+
+function syncFlags(): Partial<RFStore> {
+  return { canUndo: history.past.length > 0, canRedo: history.future.length > 0 };
+}
+
+function commitCurrent(): void {
+  history = pushHistory(history, currentDoc());
+  useRFStore.setState(syncFlags());
+}
+
+function flushCoalesce(): void {
+  if (coalesceTimer === null) return;
+  clearTimeout(coalesceTimer);
+  coalesceTimer = null;
+  commitCurrent();
+}
+
+function coalesceCommit(): void {
+  if (coalesceTimer !== null) clearTimeout(coalesceTimer);
+  coalesceTimer = setTimeout(() => {
+    coalesceTimer = null;
+    commitCurrent();
+  }, 400);
+}
+
+function withHistory(patch: Partial<RFStore>): Partial<RFStore> {
+  flushCoalesce();
+  const nextState = { ...useRFStore.getState(), ...patch } as RFStore;
+  history = pushHistory(history, snapshotDoc(nextState));
+  return { ...patch, ...syncFlags() };
+}
+
+function beginGesture(): void {
+  if (gestureStartDoc) return;
+  flushCoalesce();
+  gestureStartDoc = currentDoc();
+}
+
+function endGesture(): void {
+  if (!gestureStartDoc) return;
+  history = pushHistory(history, currentDoc());
+  gestureStartDoc = null;
+  useRFStore.setState(syncFlags());
+}
+
+function applyDoc(doc: PersistedDoc): Partial<RFStore> {
+  nodeCounter = Math.max(nodeCounter, maxIdCounter(doc));
+  const nodes = docToNodes(doc.nodes);
+  const edges = docToEdges(doc.edges);
+  const { results, inputs, errors } = evaluate(toEngineNodes(nodes), toEngineEdges(edges), doc.settings);
+  return { nodes, edges, settings: doc.settings, results, inputs, errors, wireMode: false, wireSource: null };
+}
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 useRFStore.subscribe((state) => {
   if (saveTimer !== null) clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => {
-      writeDoc(buildDoc(state.settings, state.nodes, state.edges, state.viewport));
-    }, 300);
+  saveTimer = setTimeout(() => {
+    writeDoc(buildDoc(state.settings, state.nodes, state.edges, state.viewport));
+  }, 300);
 });

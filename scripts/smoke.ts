@@ -4,7 +4,9 @@ import { defaultParams, getBlock, registerBlock } from '../src/engine/registry';
 import '../src/engine/blocks';
 import { isSpectrum } from '../src/engine/types';
 import type { BlockDef, EngineEdge, EngineNode, EngineContext } from '../src/engine/types';
+import { createHistory, HISTORY_LIMIT, pushHistory, redoHistory, undoHistory } from '../src/state/history';
 import { maxIdCounter, parseDoc } from '../src/state/persistence';
+import type { PersistedDoc } from '../src/state/persistence';
 
 let failures = 0;
 function check(name: string, cond: boolean, detail = '') {
@@ -1054,6 +1056,42 @@ try {
   sameKeyOtherCategoryOk = false;
 }
 check('same chord key in a different category is allowed', sameKeyOtherCategoryOk);
+
+console.log('history:');
+const histDoc = (id: string): PersistedDoc => ({
+  version: 1,
+  settings: { sampleRate: 100000, duration: 0.02 },
+  nodes: [{ id, position: { x: 0, y: 0 }, data: { blockType: 'sineSource', params: {} } }],
+  edges: [],
+});
+const d0 = histDoc('d0');
+const d1 = histDoc('d1');
+const d2 = histDoc('d2');
+
+const h0 = createHistory(d0);
+check('history starts empty', h0.past.length === 0 && h0.future.length === 0 && h0.current === d0);
+check('undo at start returns null', undoHistory(h0) === null);
+check('redo at end returns null', redoHistory(h0) === null);
+
+const h1 = pushHistory(h0, d1);
+check('commit pushes one past step', h1.past.length === 1 && h1.past[0] === d0 && h1.current === d1);
+check('no-op commit skipped', pushHistory(h1, d1) === h1);
+const h2 = pushHistory(h1, d2);
+check('second commit clears redo', h2.past.length === 2 && h2.future.length === 0);
+
+const u1 = undoHistory(h2);
+check('undo yields previous doc', u1 !== null && u1.doc === d1 && u1.history.current === d1);
+check('undo records redo step', u1 !== null && u1.history.future[0] === d2);
+const r1 = u1 ? redoHistory(u1.history) : null;
+check('redo restores next doc', r1 !== null && r1.doc === d2 && r1.history.current === d2);
+const branched = u1 ? pushHistory(u1.history, histDoc('branch')) : null;
+check('new edit after undo clears redo', branched !== null && branched.future.length === 0 && branched.past.length === 2);
+
+let capped = createHistory(d0);
+for (let i = 0; i < 60; i++) capped = pushHistory(capped, histDoc(`n${i}`));
+check('history capped at limit', capped.past.length === HISTORY_LIMIT);
+check('oldest steps evicted', capped.past[0].nodes[0].id === 'n9');
+check('capped history still undoable', undoHistory(capped)?.doc.nodes[0].id === 'n58');
 
 if (failures > 0) {
   console.error(`\n${failures} check(s) failed`);

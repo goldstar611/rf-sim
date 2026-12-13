@@ -22,6 +22,8 @@ const CATEGORY_BY_LETTER: Record<string, BlockCategory> = Object.fromEntries(
   Object.entries(CATEGORY_KEYS).map(([cat, letter]) => [letter, cat]),
 ) as Record<string, BlockCategory>;
 
+type MenuId = 'file' | 'edit' | BlockCategory;
+
 function orderedCategories(blocks: BlockDef[]): BlockCategory[] {
   const present = new Set(blocks.map((b) => b.category));
   const known = CATEGORY_ORDER.filter((c) => present.has(c));
@@ -62,15 +64,24 @@ export function Toolbar() {
   const resetGraph = useRFStore((s) => s.resetGraph);
   const exportGraph = useRFStore((s) => s.exportGraph);
   const loadGraph = useRFStore((s) => s.loadGraph);
+  const undo = useRFStore((s) => s.undo);
+  const redo = useRFStore((s) => s.redo);
+  const canUndo = useRFStore((s) => s.canUndo);
+  const canRedo = useRFStore((s) => s.canRedo);
   const showToast = useRFStore((s) => s.showToast);
   const { screenToFlowPosition, setViewport: setFlowViewport, fitView } = useReactFlow();
-  const [open, setOpen] = useState<BlockCategory | null>(null);
+  const [open, setOpen] = useState<MenuId | null>(null);
   const [keyOpen, setKeyOpen] = useState(false);
   const barRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const blocks = useMemo(() => listBlocks(), []);
   const categories = orderedCategories(blocks);
+
+  const close = useCallback(() => {
+    setOpen(null);
+    setKeyOpen(false);
+  }, []);
 
   const add = useCallback(
     (type: string) => {
@@ -79,17 +90,12 @@ export function Toolbar() {
         y: window.innerHeight / 2 - 60 + Math.random() * 60,
       });
       addNode(type, pos);
-      setOpen(null);
-      setKeyOpen(false);
+      close();
     },
-    [addNode, screenToFlowPosition],
+    [addNode, screenToFlowPosition, close],
   );
 
   useEffect(() => {
-    const close = () => {
-      setOpen(null);
-      setKeyOpen(false);
-    };
     const onDown = (e: MouseEvent) => {
       if (!barRef.current?.contains(e.target as Node)) close();
     };
@@ -98,8 +104,17 @@ export function Toolbar() {
         close();
         return;
       }
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (isEditableTarget(e.target)) return;
+      if (e.altKey && !e.metaKey && !e.ctrlKey && e.key.length === 1) {
+        const k = e.key.toLowerCase();
+        if (k === 'f' || k === 'e') {
+          e.preventDefault();
+          setOpen(k === 'f' ? 'file' : 'edit');
+          setKeyOpen(true);
+          return;
+        }
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key.length !== 1) return;
       const k = e.key.toLowerCase();
       if (!open) {
@@ -111,7 +126,7 @@ export function Toolbar() {
         }
         return;
       }
-      const hit = blocks.find((b) => b.category === open && b.key === k);
+      const hit = open === 'file' || open === 'edit' ? undefined : blocks.find((b) => b.category === open && b.key === k);
       if (hit) {
         e.preventDefault();
         add(hit.type);
@@ -130,7 +145,7 @@ export function Toolbar() {
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('keydown', onKey);
     };
-  }, [open, add, blocks]);
+  }, [open, add, blocks, close]);
 
   useEffect(() => {
     setChordPending(open !== null);
@@ -139,12 +154,9 @@ export function Toolbar() {
 
   useEffect(() => {
     if (!open || !keyOpen) return;
-    const t = window.setTimeout(() => {
-      setOpen(null);
-      setKeyOpen(false);
-    }, 2000);
+    const t = window.setTimeout(() => close(), 2000);
     return () => window.clearTimeout(t);
-  }, [open, keyOpen]);
+  }, [open, keyOpen, close]);
 
   const onImportFile = (e: ChangeEvent<HTMLInputElement>) => {
     const input = e.target;
@@ -176,6 +188,104 @@ export function Toolbar() {
         </span>
       )}
 
+      <div className={`tdrop ${open === 'file' ? 'open' : ''}`}>
+        <button
+          className="tbtn"
+          aria-haspopup="menu"
+          aria-expanded={open === 'file'}
+          onClick={() => {
+            if (open === 'file') close();
+            else {
+              setOpen('file');
+              setKeyOpen(false);
+            }
+          }}
+        >
+          <KeyLabel label="File" chord="f" /> <span className="tdrop-caret">▾</span>
+        </button>
+        {open === 'file' && (
+          <div className="tmenu" role="menu">
+            <button
+              className="tmenu-item"
+              role="menuitem"
+              onClick={() => {
+                exportGraph();
+                close();
+              }}
+            >
+              Export
+            </button>
+            <button
+              className="tmenu-item"
+              role="menuitem"
+              onClick={() => {
+                close();
+                fileRef.current?.click();
+              }}
+            >
+              Import
+            </button>
+            <span className="tmenu-sep" />
+            <button
+              className="tmenu-item"
+              role="menuitem"
+              onClick={() => {
+                close();
+                if (window.confirm('Reset the graph to the default example? Your current graph will be replaced.')) {
+                  resetGraph();
+                  requestAnimationFrame(() => fitView({ padding: 0.15 }));
+                }
+              }}
+            >
+              Reset
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div className={`tdrop ${open === 'edit' ? 'open' : ''}`}>
+        <button
+          className="tbtn"
+          aria-haspopup="menu"
+          aria-expanded={open === 'edit'}
+          onClick={() => {
+            if (open === 'edit') close();
+            else {
+              setOpen('edit');
+              setKeyOpen(false);
+            }
+          }}
+        >
+          <KeyLabel label="Edit" chord="e" /> <span className="tdrop-caret">▾</span>
+        </button>
+        {open === 'edit' && (
+          <div className="tmenu" role="menu">
+            <button
+              className="tmenu-item"
+              role="menuitem"
+              disabled={!canUndo}
+              onClick={() => {
+                undo();
+                close();
+              }}
+            >
+              Undo <span className="tmenu-shortcut">Ctrl/⌘+Z</span>
+            </button>
+            <button
+              className="tmenu-item"
+              role="menuitem"
+              disabled={!canRedo}
+              onClick={() => {
+                redo();
+                close();
+              }}
+            >
+              Redo <span className="tmenu-shortcut">Ctrl/⌘+Shift+Z</span>
+            </button>
+          </div>
+        )}
+      </div>
+
       {categories.map((cat) => (
         <div key={cat} className={`tdrop cat-${cat} ${open === cat ? 'open' : ''}`}>
           <button
@@ -183,8 +293,11 @@ export function Toolbar() {
             aria-haspopup="menu"
             aria-expanded={open === cat}
             onClick={() => {
-              setOpen(open === cat ? null : cat);
-              setKeyOpen(false);
+              if (open === cat) close();
+              else {
+                setOpen(cat);
+                setKeyOpen(false);
+              }
             }}
           >
             <KeyLabel label={catLabel(cat)} chord={CATEGORY_KEYS[cat]} /> <span className="tdrop-caret">▾</span>
@@ -242,12 +355,6 @@ export function Toolbar() {
         <span className="toolbar-label">ms</span>
       </div>
 
-      <button className="tbtn" title="Download the current graph as a JSON file" onClick={exportGraph}>
-        Export
-      </button>
-      <button className="tbtn" title="Load a graph from a JSON file" onClick={() => fileRef.current?.click()}>
-        Import
-      </button>
       <input
         ref={fileRef}
         type="file"
@@ -256,21 +363,8 @@ export function Toolbar() {
         onChange={onImportFile}
       />
 
-      <button
-        className="tbtn"
-        title="Replace the current graph with the default example"
-        onClick={() => {
-          if (window.confirm('Reset the graph to the default example? Your current graph will be replaced.')) {
-            resetGraph();
-            requestAnimationFrame(() => fitView({ padding: 0.15 }));
-          }
-        }}
-      >
-        Reset
-      </button>
-
       <span className="toolbar-hint">
-        w wire · s/m/u/g + key = add block · a fit · +/- zoom · drag knob (shift fine, dbl-click reset) · del remove
+        alt+f file · alt+e edit · w wire · s/m/u/g + key = add block · ctrl/⌘+z undo · a fit · +/- zoom · drag knob (shift fine, dbl-click reset) · del remove
       </span>
 
       <span className="domain-legend">

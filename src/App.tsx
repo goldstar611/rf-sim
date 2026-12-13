@@ -28,6 +28,8 @@ function Flow() {
   const onNodesChange = useRFStore((s) => s.onNodesChange);
   const onEdgesChange = useRFStore((s) => s.onEdgesChange);
   const onConnect = useRFStore((s) => s.onConnect);
+  const undo = useRFStore((s) => s.undo);
+  const redo = useRFStore((s) => s.redo);
   const toggleWireMode = useRFStore((s) => s.toggleWireMode);
   const wireSelectNode = useRFStore((s) => s.wireSelectNode);
   const { fitView, zoomIn, zoomOut } = useReactFlow();
@@ -35,6 +37,17 @@ function Flow() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (isEditableTarget(e.target)) return;
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) redo();
+        else undo();
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        redo();
+        return;
+      }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === 'Escape' && useRFStore.getState().wireMode) {
         toggleWireMode();
@@ -57,7 +70,7 @@ function Flow() {
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [toggleWireMode, fitView, zoomIn, zoomOut]);
+  }, [toggleWireMode, fitView, zoomIn, zoomOut, undo, redo]);
 
   const isValidConnection = (connection: Connection | Edge): boolean => {
     const targetHandle = connection.targetHandle ?? null;

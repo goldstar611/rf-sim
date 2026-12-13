@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Signal } from '../engine/types';
 import type { PersistedPlot } from '../state/persistence';
+import { useRFStore } from '../state/store';
 
 interface TimePlotProps {
   signal?: Signal;
@@ -58,6 +59,8 @@ export function TimePlot({ signal, width, height, state, onChange }: TimePlotPro
   const panY = state?.panY ?? false;
   const [panning, setPanning] = useState(false);
   const drag = useRef<{ startX: number; startY: number; x0: number; x1: number; yMin: number; yMax: number } | null>(null);
+  const beginGesture = useRFStore((s) => s.beginGesture);
+  const endGesture = useRFStore((s) => s.endGesture);
 
   const pw = width - MARGIN.left - MARGIN.right;
   const ph = height - MARGIN.top - MARGIN.bottom;
@@ -230,6 +233,7 @@ export function TimePlot({ signal, width, height, state, onChange }: TimePlotPro
         onPointerDown={(e) => {
           if (auto || !signal) return;
           e.currentTarget.setPointerCapture(e.pointerId);
+          beginGesture();
           const cur = view ?? { start: 0, end: signal.duration };
           const stored = frozenY(view);
           const y =
@@ -265,6 +269,12 @@ export function TimePlot({ signal, width, height, state, onChange }: TimePlotPro
         onPointerUp={() => {
           drag.current = null;
           setPanning(false);
+          endGesture();
+        }}
+        onPointerCancel={() => {
+          drag.current = null;
+          setPanning(false);
+          endGesture();
         }}
       />
       <div className="plot-btns">

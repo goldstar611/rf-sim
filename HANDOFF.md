@@ -6,6 +6,45 @@ invariants, block registry, conventions). This file only records what an
 agent would otherwise have to re-discover by reading every source file.
 When you finish a session, update both files.
 
+## Session: undo/redo + File/Edit menus
+
+- **New `src/state/history.ts`**: pure `createHistory`/`pushHistory`/`undoHistory`/`redoHistory`
+  over `PersistedDoc` snapshots, `HISTORY_LIMIT = 50` (one constant to
+  retune). `past`/`future` arrays plus `current`; `sameDoc` uses
+  `JSON.stringify` so no-op commits are skipped; new commits clear future.
+  Cap evicts oldest past entries. Smoke +13 checks (initial state, boundary
+  no-ops, push/no-op, undo/redo, future clear, cap eviction); **169 checks
+  total**.
+- **Store wiring**: history seeded from the hydrated doc. `withHistory(patch)`
+  merges a patch into current state, builds a snapshot with **viewport
+  omitted**, and returns `canUndo`/`canRedo` flags. Point actions commit one
+  step; `beginGesture()`/`endGesture()` gate knob drags (`Knob.tsx`),
+  node drags (`onNodesChange` reads `position` changes' `dragging`) and plot
+  pans (both plot canvases) into one step per gesture; `beginGesture()` is
+  idempotent while active so React Flow's many `dragging: true` batches do
+  not split a drag into several steps. Name, Fs/duration and
+  wheel zoom coalesce on a 400 ms idle timer, flushed before gestures and
+  undo/redo. Commit-on-doc-diff keeps selection, React Flow dimension
+  changes, wire mode, toast and viewport out of history. `undo`/`redo` apply
+  via a shared `applyDoc` (also used by `loadGraph`): re-evaluate, clear wire
+  mode, keep current viewport, `nodeCounter = Math.max`. Reset and Import
+  push steps and are undoable; history is memory-only and absent from JSON
+  export/import.
+- **Toolbar**: Export/Import/Reset moved into a new **File** menu (Alt+F,
+  underline accelerator) and Undo/Redo into a new **Edit** menu (Alt+E).
+  `MenuId = 'file' | 'edit' | BlockCategory` generalizes the single-open-menu
+  state; category letters still jump menus, `chordPending` covers File/Edit
+  too, and keyboard-opened menus keep the 2 s auto-close. Edit button is
+  always enabled; Undo/Redo items are independently disabled via
+  `canUndo`/`canRedo` with right-aligned `Ctrl/⌘+Z` hints. CSS adds
+  `.tmenu-item:disabled`, `.tmenu-shortcut`, `.tmenu-sep`.
+- **App.tsx**: Ctrl/Cmd+Z / Ctrl/Cmd+Shift+Z / Ctrl+Y handled before the
+  modifier bail and before `isChordPending()`, but after `isEditableTarget`
+  so native undo still works in inputs.
+- Lint, build and smoke clean. Browser verification still pending: one step
+  per knob/node/plot drag, coalesced name/Fs edits, Undo/Redo disabled state,
+  Reset/Import undo, Alt+F/E and bare `f` still opening Filter.
+
 ## Session: delay block (channel category)
 
 - **First `channel`-category block: `delay`** (`src/engine/blocks/delay.ts`,
@@ -606,7 +645,7 @@ the old `initial*` consts). Toolbar gained a **Reset** button (with a
 ```bash
 npm run lint                 # oxlint, must be clean (no comments in code)
 npm run build                # tsc -b && vite build
-npx -y tsx scripts/smoke.ts  # 156 checks must pass
+npx -y tsx scripts/smoke.ts  # 169 checks must pass
 ```
 
 After adding/changing a block or engine behavior: update `AGENTS.md` in the

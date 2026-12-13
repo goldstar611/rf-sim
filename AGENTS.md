@@ -60,7 +60,8 @@ src/engine/        pure DSP core (no React, no DOM)
     sineSource.ts, amModulator.ts, resampler.ts, timeGraph.ts,
     fft.ts, ifft.ts, freqGraph.ts
     index.ts       imports all blocks (side-effectful; must be imported before defaultParams/evaluate)
-src/state/store.ts Zustand store: bridges React Flow <-> engine, owns settings & eval results
+src/state/store.ts Zustand store: bridges React Flow <-> engine, owns settings, eval results & undo/redo
+src/state/history.ts pure undo/redo stack (PersistedDoc snapshots, cap, gesture-free)
 src/state/persistence.ts localStorage autosave: versioned graph doc, parse/validate, id-counter restore
 src/components/
   BlockNode.tsx    custom node renderer (handles, name field, params or plot)
@@ -68,7 +69,7 @@ src/components/
   ParamControls.tsx knob/number/select/checkbox widgets from ParamDef
   TimePlot.tsx     canvas waveform with pan/zoom/autoscale
   FrequencyPlot.tsx canvas spectrum (dB magnitude, autoscale toggle; wheel zoom + drag pan when off)
-  Toolbar.tsx      per-category add-block dropdowns + Fs/duration + reset/export/import
+  Toolbar.tsx      File/Edit menus + per-category add-block dropdowns + Fs/duration
   keyboard.ts      shared isEditableTarget helper (App.tsx + Toolbar.tsx keydown guards)
   Toast.tsx        transient error/warning toast (store-driven, auto-dismiss ~4.5s)
 scripts/smoke.ts   engine assertions (run with tsx)
@@ -216,17 +217,24 @@ duration = 20 ms (N = 2000 samples).
 
 ## Key chords (keyboard)
 
-All keyboard handling uses bare keys (no modifiers), guarded by
-`isEditableTarget` (`src/components/keyboard.ts`, shared by App.tsx and
-Toolbar.tsx) so typing in name/param fields never triggers shortcuts.
-`ctrl`/`cmd` are deliberately unused — they belong to the browser (zoom,
-reload) and intercepting them is inconsistent across browsers.
+Bare-key handling is guarded by `isEditableTarget`
+(`src/components/keyboard.ts`, shared by App.tsx and Toolbar.tsx) so typing
+in name/param fields never triggers shortcuts. `ctrl`/`cmd` are otherwise
+unused — they belong to the browser (zoom, reload) — except for undo/redo.
 
 **Single-key actions** (App.tsx document keydown): `w` wire tool,
 `Escape` (exit wire mode / close menu), `Delete`/`Backspace` delete
 selection, `a` fit view (`fitView({ padding: 0.15 })`), `+` or `=` zoom in,
 `-` or `_` zoom out (`zoomIn`/`zoomOut`). Digits `0-9` are reserved for
 future presets.
+
+**Menus and undo/redo:** Alt+F opens File (Export / Import / Reset), Alt+E
+opens Edit (Undo / Redo). Bare `f` still means the Filter category, so File
+uses Alt+F. Edit's menu button is always enabled; Undo/Redo items are
+independently disabled from `canUndo`/`canRedo`. Ctrl/Cmd+Z undoes,
+Ctrl/Cmd+Shift+Z and Ctrl+Y redo; the shortcut branch in App.tsx runs before
+both the modifier bail and `isChordPending()`, so undo works with a menu open
+but `isEditableTarget` still leaves native undo intact in text fields.
 
 **Two-stage add-block chords** (Toolbar.tsx owns the handler; the open
 dropdown is the pending-chord indicator): the first key is a category
@@ -395,8 +403,27 @@ impairments work on the current real-signal engine.
   behavior. Imports apply the doc viewport via `useReactFlow().setViewport`.
   `resetGraph` clears the stored viewport (store field is
   `Viewport | undefined`; an undefined viewport is omitted from the saved doc)
-  and the toolbar's Reset handler re-fits via `useReactFlow().fitView`
+  and the File menu's Reset handler re-fits via `useReactFlow().fitView`
   (rAF-deferred so the reset nodes are committed first).
+- **Undo/redo** (`src/state/history.ts` + store): memory-only stack of
+  `PersistedDoc` snapshots, `HISTORY_LIMIT = 50` (single constant to retune),
+  seeded from the hydrated doc. Snapshots omit `viewport`, so pan/zoom never
+  creates a step, never clears redo, and undo/redo leaves the canvas where
+  the user put it; Autosave still persists the live viewport, and Import still
+  applies the imported file's viewport as an explicit action. Point actions
+  (add, delete, connect, param select/checkbox/number, Reset, Import) commit
+  one step; continuous edits are gated: `beginGesture()` captures the doc on
+  pointerdown (knob, node drag, plot pan) and `endGesture()` on pointerup
+  commits one step if it changed (`beginGesture()` is idempotent while a
+  gesture is active — React Flow emits many `dragging: true` batches per
+  drag). Name, Fs/duration and wheel zoom coalesce
+  over a 400 ms idle timer, flushed before a gesture or undo/redo. Selection,
+  React Flow dimension changes, wire mode, toast and viewport are excluded —
+  commit-on-doc-diff keeps them from creating steps or clearing redo. A new
+  commit clears the redo future; Undo/Redo items are disabled independently.
+  Restoring a snapshot re-runs `evaluate`, clears wire mode, and keeps
+  `nodeCounter` monotonic via `Math.max` (gaps in ids are harmless). History
+  is not in exported/imported files and does not survive a reload.
 - Deleting nodes works with **Delete or Backspace** (`deleteKeyCode={['Delete', 'Backspace']}`
   in App.tsx, covering mac/Windows/Linux keyboard layouts).
 - Do not add dependencies without checking `package.json` first; the runtime

@@ -1,5 +1,6 @@
 import { useRef } from 'react';
 import type { ParamDef } from '../engine/types';
+import { useRFStore } from '../state/store';
 
 interface KnobProps {
   def: ParamDef;
@@ -66,6 +67,8 @@ function formatValue(v: number, unit?: string): string {
 
 export function Knob({ def, value, onChange }: KnobProps) {
   const drag = useRef<{ y: number; norm: number } | null>(null);
+  const beginGesture = useRFStore((s) => s.beginGesture);
+  const endGesture = useRFStore((s) => s.endGesture);
 
   const norm = toNorm(value, def);
   const angle = START_DEG + norm * SWEEP_DEG;
@@ -81,6 +84,7 @@ export function Knob({ def, value, onChange }: KnobProps) {
         className="nodrag nowheel"
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId);
+          beginGesture();
           drag.current = { y: e.clientY, norm: toNorm(value, def) };
         }}
         onPointerMove={(e) => {
@@ -91,6 +95,11 @@ export function Knob({ def, value, onChange }: KnobProps) {
         }}
         onPointerUp={() => {
           drag.current = null;
+          endGesture();
+        }}
+        onPointerCancel={() => {
+          drag.current = null;
+          endGesture();
         }}
         onDoubleClick={() => onChange(Number(def.default))}
       >
