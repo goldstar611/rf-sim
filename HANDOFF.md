@@ -14,8 +14,9 @@ When you finish a session, update both files.
   and `signalDomain()` classify payloads; `evaluate()` uses the helper so
   spectrograms cannot reach time/freq ports (and vice versa). All time blocks
   now reject non-`Signal` payloads with `isSignal()` instead of just
-  `isSpectrum()`. `converterForDomain` returns `null` for spectrogram, so
-  mismatch toasts only suggest FFT/IFFT for time↔freq.
+  `isSpectrum()`. `converterForDomains(source, target)` is pair-based:
+  FFT for time→freq, IFFT for freq→time, STFT for time→spectrogram,
+  IFFT then STFT for freq→spectrogram, and no hint out of spectrogram.
 - **Shared windows**: Hann / Blackman-Harris construction moved from `fft.ts`
   into `src/engine/windows.ts`; both FFT and STFT import it.
 - **New blocks**: `stft` (`u t`, utility, time→spectrogram) computes one FFT
@@ -37,7 +38,7 @@ When you finish a session, update both files.
   peak calibration, no-output sink, missing input, invalid param fallback,
   cross-domain error); **182 checks total**. Lint + build clean.
 - The ad-hoc store probes used during undo/redo and STFT work were promoted
-  into `scripts/store-smoke.ts` (25 checks) and exposed as
+  into `scripts/store-smoke.ts` (30 checks) and exposed as
   `npm run smoke:store`; it keeps the hand-rolled `check()` style, uses
   relative imports, and `process.exit()`es so autosave timers cannot hang
   Node. Engine smoke stays pure (no store/React imports).
@@ -470,7 +471,7 @@ wire mode exited without a word. Fix shipped (options 1–3 of a discussion;
    (`wireSelectNode`), which previously returned silently on no-outputs /
    no-inputs / no-compatible-input. Distinguishes "already wired" from
    "domain mismatch"; the mismatch message names the converter
-   (`domainMismatchMessage` / `converterForDomain` in store.ts, so text stays
+   (`domainMismatchMessage` / `converterForDomains` in store.ts, so text stays
    in one place).
 2. **Domain-colored ports** — every `Handle` gets `port-time` (blue) or
    `port-freq` (orange) via a new `Port` sub-component in BlockNode.tsx;
@@ -495,8 +496,8 @@ untouched, no new assertions needed).
   the two nodes and wire through it. Two flavors: fully automatic (wire "just
   works", but surprising, clutters the graph on accidental drops) vs toast
   with an "insert FFT/IFFT?" action button (explicit, teaches the model —
-  the recommended variant if picked up). Implementation sketch: reuse
-  `converterForDomain`; in `commitConnection`-adjacent store action, splice
+   the recommended variant if picked up). Implementation sketch: reuse
+   `converterForDomains`; in `commitConnection`-adjacent store action, splice
   the new node between source/target with a reasonable position (midpoint of
   the two nodes), then wire source→converter→target in one `set`.
 - **Option 5 — accept the edge, surface engine error:** drop the domain check
@@ -686,7 +687,7 @@ the old `initial*` consts). Toolbar gained a **Reset** button (with a
 npm run lint                 # oxlint, must be clean (no comments in code)
 npm run build                # tsc -b && vite build
 npm run smoke                # engine smoke: 182 checks must pass
-npm run smoke:store          # store smoke: 25 checks must pass
+npm run smoke:store          # store smoke: 30 checks must pass
 ```
 
 After adding/changing a block or engine behavior: update `AGENTS.md` in the

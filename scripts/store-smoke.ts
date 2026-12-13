@@ -1,6 +1,6 @@
 import type { NodeChangeset } from '@xyflow/react';
 import { isSpectrogram } from '../src/engine/types';
-import { converterForDomain, domainMismatchMessage, useRFStore, type BlockFlowNode } from '../src/state/store';
+import { converterForDomains, domainMismatchMessage, useRFStore, type BlockFlowNode } from '../src/state/store';
 
 let failures = 0;
 function check(name: string, cond: boolean, detail = '') {
@@ -140,9 +140,28 @@ async function main() {
   check('waterfall receives a spectrogram', isSpectrogram(s().inputs[sink.id]?.spectrogram));
   s().undo();
   check('undoing a connection is one step', Object.keys(s().errors).length === 0 && s().canRedo);
-  check('spectrogram has no converter hint', converterForDomain('spectrogram') === null);
+  check('time to spectrogram hints STFT', converterForDomains('time', 'spectrogram') === 'STFT');
   check(
-    'spectrogram mismatch message omits FFT/IFFT',
+    'freq to spectrogram hints IFFT then STFT',
+    converterForDomains('freq', 'spectrogram') === 'IFFT then STFT',
+  );
+  check('spectrogram to time has no converter', converterForDomains('spectrogram', 'time') === null);
+  check(
+    'time/freq converters unchanged',
+    converterForDomains('time', 'freq') === 'FFT' && converterForDomains('freq', 'time') === 'IFFT',
+  );
+  check(
+    'time to spectrogram message names STFT',
+    domainMismatchMessage('time', 'spectrogram') ===
+      'domain mismatch: time output into spectrogram input — convert with STFT',
+  );
+  check(
+    'freq to spectrogram message names IFFT then STFT',
+    domainMismatchMessage('freq', 'spectrogram') ===
+      'domain mismatch: freq output into spectrogram input — convert with IFFT then STFT',
+  );
+  check(
+    'spectrogram mismatch message omits converter hint',
     domainMismatchMessage('spectrogram', 'time') === 'domain mismatch: spectrogram output into time input',
   );
 

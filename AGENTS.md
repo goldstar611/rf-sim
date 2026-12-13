@@ -48,7 +48,7 @@ npm run smoke:store # Zustand store smoke tests (npx tsx scripts/store-smoke.ts)
   closed-form reference, cycle detection, partial graphs, FFT/STFT peaks and
   round-trips, domain mismatch) plus persistence (`parseDoc` / `maxIdCounter`)
   and pure history helpers.
-- `scripts/store-smoke.ts` (25 checks) exercises the live Zustand store:
+- `scripts/store-smoke.ts` (30 checks) exercises the live Zustand store:
   add/undo/redo, one step per gesture (knob/node drag), 400 ms coalescing for
   name/settings, Reset/Import undoability, viewport excluded from history, and
   STFT → waterfall wiring. It calls `process.exit()` so the store's autosave
@@ -363,7 +363,8 @@ impairments work on the current real-signal engine.
   pending source node gets a `wire-source` glow; the toolbar shows a badge.
   Failed attempts are no longer silent: they exit wire mode AND raise a toast
   (`showToast` in the store) explaining why — no outputs / no inputs / input
-  already wired / domain mismatch with an FFT or IFFT suggestion.
+  already wired / domain mismatch with an FFT / IFFT / STFT (or IFFT then
+  STFT) suggestion based on the source→target pair.
 - **Cross-domain connection feedback:** cross-domain edges are still rejected
   by `isValidConnection` (App.tsx), but three layers of UI explain it:
   1. `onConnectEnd` in App.tsx fires for rejected drops with
@@ -372,8 +373,10 @@ impairments work on the current real-signal engine.
       `toHandle` with `isValid: false`, since `toHandle` is populated even when
       `connectable`/`connectableend` classes are missing). It toasts
       "domain mismatch …" (helpers `domainMismatchMessage` /
-      `converterForDomain` in store.ts, with an FFT/IFFT hint only for
-      time↔freq mismatches) or "input already wired" (`WIRE_ALREADY_WIRED`).
+      `converterForDomains` in store.ts, with an FFT/IFFT hint only for
+      time↔freq, STFT for time→spectrogram, IFFT then STFT for
+      freq→spectrogram, and no hint out of spectrogram) or "input already
+      wired" (`WIRE_ALREADY_WIRED`).
       Handles are normalized by their `type` field first (dragging from an
       input handle to an output handle is legal in React Flow, so
       `fromHandle` is not always the source).
