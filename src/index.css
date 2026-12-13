@@ -120,6 +120,13 @@ body {
   white-space: nowrap;
 }
 
+.wire-banner {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  z-index: 20;
+}
+
 .domain-legend {
   display: flex;
   align-items: center;

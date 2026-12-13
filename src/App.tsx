@@ -163,12 +163,19 @@ function Flow() {
 }
 
 export default function App() {
+  const wireMode = useRFStore((s) => s.wireMode);
+  const wireSource = useRFStore((s) => s.wireSource);
   return (
     <ReactFlowProvider>
       <div className="app">
         <Toolbar />
         <div className="flow-wrap">
           <Flow />
+          {wireMode && (
+            <div className="wire-badge wire-banner">
+              {wireSource ? 'click sink node to connect' : 'wire mode: click source node'}
+            </div>
+          )}
           <Toast />
         </div>
       </div>

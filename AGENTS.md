@@ -362,7 +362,9 @@ impairments work on the current real-signal engine.
   or not. It reuses the same replace-existing-edge semantics as `onConnect`
   (one edge per input handle) and skips clicks on form controls inside nodes.
   In wire mode the canvas gets a `wire-mode` class (crosshair cursor) and the
-  pending source node gets a `wire-source` glow; the toolbar shows a badge.
+  pending source node gets a `wire-source` glow; a `.wire-banner` overlay just
+  below the toolbar shows the click prompt (out of flow, so it never shifts
+  the toolbar).
   Failed attempts are no longer silent: they exit wire mode AND raise a toast
   (`showToast` in the store) explaining why — no outputs / no inputs / input
   already wired / domain mismatch with an FFT / IFFT / STFT (or IFFT then

@@ -58,7 +58,6 @@ function KeyLabel({ label, chord }: { label: string; chord?: string }) {
 export function Toolbar() {
   const addNode = useRFStore((s) => s.addNode);
   const wireMode = useRFStore((s) => s.wireMode);
-  const wireSource = useRFStore((s) => s.wireSource);
   const toggleWireMode = useRFStore((s) => s.toggleWireMode);
   const settings = useRFStore((s) => s.settings);
   const setSettings = useRFStore((s) => s.setSettings);
@@ -182,12 +181,6 @@ export function Toolbar() {
   return (
     <div className="toolbar" ref={barRef}>
       <span className="toolbar-title">RF SIM</span>
-
-      {wireMode && (
-        <span className="wire-badge">
-          {wireSource ? 'click sink node to connect' : 'wire mode: click source node'}
-        </span>
-      )}
 
       <div className={`tdrop ${open === 'file' ? 'open' : ''}`}>
         <button
