@@ -147,6 +147,11 @@ function Flow() {
       fitViewOptions={{ padding: 0.15 }}
       minZoom={0.15}
       maxZoom={2.5}
+      ariaLabelConfig={{
+        'controls.zoomIn.ariaLabel': 'Zoom in (+)',
+        'controls.zoomOut.ariaLabel': 'Zoom out (-)',
+        'controls.fitView.ariaLabel': 'Fit view (a)',
+      }}
       onMoveEnd={(_event, viewport: Viewport) => {
         useRFStore.getState().setViewport(viewport);
       }}

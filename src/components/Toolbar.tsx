@@ -364,7 +364,7 @@ export function Toolbar() {
       />
 
       <span className="toolbar-hint">
-        alt+f file · alt+e edit · w wire · s/m/u/g + key = add block · ctrl/⌘+z undo · a fit · +/- zoom · drag knob (shift fine, dbl-click reset) · del remove
+        drag knob (shift fine, dbl-click reset)
       </span>
 
       <span className="domain-legend">

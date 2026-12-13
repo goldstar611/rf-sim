@@ -255,7 +255,9 @@ unused — they belong to the browser (zoom, reload) — except for undo/redo.
 `Escape` (exit wire mode / close menu), `Delete`/`Backspace` delete
 selection, `a` fit view (`fitView({ padding: 0.15 })`), `+` or `=` zoom in,
 `-` or `_` zoom out (`zoomIn`/`zoomOut`). Digits `0-9` are reserved for
-future presets.
+future presets. React Flow Controls tooltips show those keys
+(`Fit view (a)`, `Zoom in (+)`, `Zoom out (-)` via `ariaLabelConfig` in
+App.tsx); the toolbar hint itself only documents knob gestures.
 
 **Menus and undo/redo:** Alt+F opens File (Export / Import / Reset), Alt+E
 opens Edit (Undo / Redo). Bare `f` still means the Filter category, so File
