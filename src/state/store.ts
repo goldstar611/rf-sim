@@ -13,7 +13,7 @@ import { defaultParams, getBlock } from '../engine/registry';
 import type { EdgeSignal, EngineEdge, EngineNode, ParamValue, SignalDomain } from '../engine/types';
 import '../engine/blocks';
 import { createHistory, pushHistory, redoHistory, undoHistory, type HistoryState } from './history';
-import { clearDoc, maxIdCounter, readDoc, writeDoc } from './persistence';
+import { clampSettings, clearDoc, maxIdCounter, readDoc, writeDoc } from './persistence';
 import type { PersistedDoc, PersistedEdge, PersistedNode, PersistedPlot } from './persistence';
 import type { Viewport } from '@xyflow/react';
 
@@ -430,7 +430,7 @@ export const useRFStore = create<RFStore>((set, get) => ({
   },
 
   setSettings: (patch) => {
-    const settings = { ...get().settings, ...patch };
+    const settings = clampSettings({ ...get().settings, ...patch });
     const { results, inputs, errors } = evaluate(toEngineNodes(get().nodes), toEngineEdges(get().edges), settings);
     set({ settings, results, inputs, errors });
     coalesceCommit();

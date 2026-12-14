@@ -7,6 +7,7 @@ import { normalizedWindowSamples } from '../src/engine/windows';
 import type { BlockDef, EngineEdge, EngineNode, EngineContext, Signal } from '../src/engine/types';
 import { createHistory, HISTORY_LIMIT, pushHistory, redoHistory, undoHistory } from '../src/state/history';
 import { maxIdCounter, parseDoc } from '../src/state/persistence';
+import { useRFStore } from '../src/state/store';
 import type { PersistedDoc } from '../src/state/persistence';
 
 let failures = 0;
@@ -689,6 +690,60 @@ check('parseDoc keeps frozen Y range', (() => {
 })());
 check('parseDoc drops inverted Y range', yPlotNode('timeGraph-2')?.view?.yMin === undefined);
 check('parseDoc drops non-finite Y range', yPlotNode('timeGraph-3')?.view?.yMin === undefined);
+
+const clampRaw = (sampleRate: number, duration: number) =>
+  JSON.stringify({ version: 1, settings: { sampleRate, duration }, nodes: [], edges: [] });
+const clamped = parseDoc(clampRaw(1e9, 0.02));
+check('parseDoc clamps a huge sampleRate to 1 MHz', clamped?.settings.sampleRate === 1_000_000);
+check('parseDoc clamps a tiny sampleRate to 2 kHz', parseDoc(clampRaw(1, 0.02))?.settings.sampleRate === 2000);
+check('parseDoc clamps a huge duration to 10 s', parseDoc(clampRaw(100000, 1000))?.settings.duration === 10);
+check('parseDoc clamps a tiny duration to 1 ms', parseDoc(clampRaw(100000, 0.0001))?.settings.duration === 0.001);
+check('parseDoc passes in-range settings through', (() => {
+  const d = parseDoc(clampRaw(48000, 0.05));
+  return d?.settings.sampleRate === 48000 && d?.settings.duration === 0.05;
+})());
+
+const spanRaw = JSON.stringify({
+  version: 1,
+  settings: { sampleRate: 100000, duration: 0.02 },
+  nodes: [
+    {
+      id: 'timeGraph-1',
+      position: { x: 0, y: 0 },
+      data: { blockType: 'timeGraph', params: {}, plot: { auto: false, view: { start: 0.008, end: 0.002 } } },
+    },
+    {
+      id: 'timeGraph-2',
+      position: { x: 10, y: 20 },
+      data: { blockType: 'timeGraph', params: {}, plot: { auto: false, view: { start: 0.005, end: 0.005 } } },
+    },
+    {
+      id: 'timeGraph-3',
+      position: { x: 20, y: 40 },
+      data: { blockType: 'timeGraph', params: {}, plot: { auto: false, view: { start: 0.002, end: 0.008 } } },
+    },
+  ],
+  edges: [],
+});
+const spanned = parseDoc(spanRaw);
+const spanNode = (id: string) => spanned?.nodes.find((n) => n.id === id)?.data.plot;
+check('parseDoc drops an inverted view span', spanNode('timeGraph-1')?.view === undefined);
+check('parseDoc drops a zero-width view span', spanNode('timeGraph-2')?.view === undefined);
+check('parseDoc keeps an ordered view span', (() => {
+  const p = spanNode('timeGraph-3');
+  return p?.auto === false && p.view?.start === 0.002 && p.view?.end === 0.008;
+})());
+
+console.log('settings clamp (store):');
+const storeState = () => useRFStore.getState();
+storeState().resetGraph();
+storeState().setSettings({ sampleRate: 1e9, duration: 1000 });
+check('setSettings clamps sampleRate to 1 MHz', storeState().settings.sampleRate === 1_000_000);
+check('setSettings clamps duration to 10 s', storeState().settings.duration === 10);
+storeState().setSettings({ sampleRate: 1, duration: 0.0001 });
+check('setSettings clamps from below', storeState().settings.sampleRate === 2000 && storeState().settings.duration === 0.001);
+storeState().setSettings({ sampleRate: 48000, duration: 0.05 });
+check('setSettings passes in-range values through', storeState().settings.sampleRate === 48000 && storeState().settings.duration === 0.05);
 
 const vpRaw = JSON.stringify({
   version: 1,

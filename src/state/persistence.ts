@@ -41,6 +41,21 @@ export interface PersistedDoc {
   viewport?: PersistedViewport;
 }
 
+export const MIN_SAMPLE_RATE = 2000;
+export const MAX_SAMPLE_RATE = 1_000_000;
+export const MIN_DURATION = 0.001;
+export const MAX_DURATION = 10;
+
+export function clampSettings(s: { sampleRate: number; duration: number }): {
+  sampleRate: number;
+  duration: number;
+} {
+  return {
+    sampleRate: Math.min(MAX_SAMPLE_RATE, Math.max(MIN_SAMPLE_RATE, s.sampleRate)),
+    duration: Math.min(MAX_DURATION, Math.max(MIN_DURATION, s.duration)),
+  };
+}
+
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
@@ -73,7 +88,8 @@ function sanitizePlot(p: unknown): PersistedPlot | undefined {
   if (
     isRecord(p.view) &&
     isFiniteNumber(p.view.start) &&
-    isFiniteNumber(p.view.end)
+    isFiniteNumber(p.view.end) &&
+    p.view.start < p.view.end
   ) {
     const view: NonNullable<PersistedPlot['view']> = { start: p.view.start, end: p.view.end };
     if (
@@ -122,7 +138,7 @@ export function parseDoc(raw: string | null): PersistedDoc | null {
   const viewport = sanitizeViewport(doc.viewport);
   return {
     version: 1,
-    settings: { sampleRate: doc.settings.sampleRate, duration: doc.settings.duration },
+    settings: clampSettings({ sampleRate: doc.settings.sampleRate, duration: doc.settings.duration }),
     nodes: doc.nodes.filter(isValidNode).map(sanitizeNode),
     edges: doc.edges.filter(isValidEdge),
     viewport,

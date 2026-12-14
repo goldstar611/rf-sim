@@ -44,10 +44,10 @@ npm run smoke:store # Zustand store smoke tests (npx tsx scripts/store-smoke.ts)
 - There is no test framework; both scripts are hand-rolled assertion suites
   with `check()` + non-zero exit on failure. Plain `node` fails on the
   extensionless imports, so both run through `npx -y tsx`.
-- `scripts/smoke.ts` (193 checks) asserts engine correctness (AM math vs
+- `scripts/smoke.ts` (205 checks) asserts engine correctness (AM math vs
   closed-form reference, cycle detection, partial graphs, FFT/STFT peaks and
-  round-trips, domain mismatch) plus persistence (`parseDoc` / `maxIdCounter`)
-  and pure history helpers.
+  round-trips, domain mismatch) plus persistence (`parseDoc` / `maxIdCounter`,
+  settings clamping) and pure history helpers.
 - `scripts/store-smoke.ts` (30 checks) exercises the live Zustand store:
   add/undo/redo, one step per gesture (knob/node drag), 400 ms coalescing for
   name/settings, Reset/Import undoability, viewport excluded from history, and
@@ -417,6 +417,13 @@ impairments work on the current real-signal engine.
   the graph as pretty-printed JSON (`rf-sim-graph.json`); Import reads a file,
   validates with `parseDoc`, and `loadGraph` swaps in the graph (counter
   restored via `maxIdCounter`); toasts report success or failure reason.
+  **Settings are clamped at the trust boundary:** `clampSettings`
+  (`persistence.ts`) bounds sampleRate to 2 kHz–1 MHz and duration to
+  1 ms–10 s (matching the Toolbar's input limits); it is applied in
+  `parseDoc` (imports + localStorage hydration) and in `setSettings`, so
+  no entry path can reach the engine with unbounded Fs·duration (a
+  crafted doc would otherwise allocate a giant buffer and freeze the
+  tab). Clamp, not reject — same silent-sanitize pattern as plots.
   Per-node **plot view state** (`auto`, `panY`, `view {start, end, yMin?, yMax?}`
   — time plots in seconds, freq plots in Hz, y-range in V / dB; waterfall
   `start`/`end` are seconds and `yMin`/`yMax` are Hz) persists
@@ -439,8 +446,11 @@ impairments work on the current real-signal engine.
   stored manual window entirely (`view: null`, and `panY` with it), so
   the button also doubles
   as an escape hatch from a bad zoom — the next disable re-captures a
-  fresh Y range from the full span. `parseDoc` sanitizes `plot` per
-   node (drops inverted/non-finite Y pairs) and silently drops malformed
+   fresh Y range from the full span. `parseDoc` sanitizes `plot` per
+   node (drops inverted/non-finite Y pairs, and drops the whole `view`
+   when `start >= end` or either bound is non-finite — an inverted/zero
+   span would produce Infinity canvas coords and a blank plot) and
+   silently drops malformed
    values (old docs without `plot` or `yMin`/`yMax` load as before, so no
    version bump was needed). `WaterfallPlot` uses the same `view` fields with
    time on X and frequency on Y: its autoscale toggle captures the full
