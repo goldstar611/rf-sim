@@ -4,26 +4,24 @@ import { isSignal } from '../types';
 import { num } from '../params';
 
 function estimateTone(samples: Float32Array, n: number, sampleRate: number): { freq: number; amp: number; phase: number } {
-  let amp = 0;
-  for (let i = 0; i < n; i++) {
-    const a = Math.abs(samples[i]);
-    if (a > amp) amp = a;
-  }
-  if (amp <= 0) return { freq: 0, amp: 0, phase: 0 };
+  let sumSq = 0;
+  for (let i = 0; i < n; i++) sumSq += samples[i] * samples[i];
+  const amp = n > 0 ? Math.SQRT2 * Math.sqrt(sumSq / n) : 0;
+  if (amp <= 0 || n < 2) return { freq: 0, amp, phase: 0 };
   let crossings = 0;
   for (let i = 1; i < n; i++) {
     const prev = samples[i - 1];
     const cur = samples[i];
     if ((prev <= 0 && cur > 0) || (prev >= 0 && cur < 0)) crossings++;
   }
+  const wrapPrev = samples[n - 1];
+  const wrapCur = samples[0];
+  if ((wrapPrev <= 0 && wrapCur > 0) || (wrapPrev >= 0 && wrapCur < 0)) crossings++;
   const freq = crossings / (2 * (n / sampleRate));
   const w = (2 * Math.PI * freq) / sampleRate;
-  const s0 = Math.min(1, Math.max(-1, samples[0] / amp));
-  const phaseA = Math.asin(s0);
-  const phaseB = Math.PI - phaseA;
-  const errA = Math.abs(amp * Math.sin(w + phaseA) - samples[1]);
-  const errB = Math.abs(amp * Math.sin(w + phaseB) - samples[1]);
-  return { freq, amp, phase: errA <= errB ? phaseA : phaseB };
+  const y = samples[0] * Math.sin(w);
+  const x = samples[1] - samples[0] * Math.cos(w);
+  return { freq, amp, phase: Math.atan2(y, x) };
 }
 
 const fmModulator: BlockDef = {

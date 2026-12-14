@@ -4,7 +4,7 @@ import { defaultParams, getBlock, registerBlock } from '../src/engine/registry';
 import '../src/engine/blocks';
 import { isSpectrogram, isSpectrum } from '../src/engine/types';
 import { normalizedWindowSamples } from '../src/engine/windows';
-import type { BlockDef, EngineEdge, EngineNode, EngineContext } from '../src/engine/types';
+import type { BlockDef, EngineEdge, EngineNode, EngineContext, Signal } from '../src/engine/types';
 import { createHistory, HISTORY_LIMIT, pushHistory, redoHistory, undoHistory } from '../src/state/history';
 import { maxIdCounter, parseDoc } from '../src/state/persistence';
 import type { PersistedDoc } from '../src/state/persistence';
@@ -808,6 +808,83 @@ const fmPartial = evaluate(
   ctx,
 ).results.fm;
 check('FM missing inputs returns {}', fmPartial !== undefined && Object.keys(fmPartial).length === 0);
+
+const fmBlock = getBlock('fmModulator')!;
+const fmN = Math.round(ctx.sampleRate * ctx.duration);
+function fmSignal(samples: Float32Array): Signal {
+  return { samples, sampleRate: ctx.sampleRate, duration: samples.length / ctx.sampleRate };
+}
+function runFmBlock(carrier: Float32Array, message: Float32Array, deviation: number): Float32Array {
+  const out = fmBlock.process(
+    { carrier: fmSignal(carrier), message: fmSignal(message) },
+    { ...defaultParams('fmModulator'), deviation },
+    ctx,
+  );
+  return (out.signal as Signal).samples;
+}
+function sineBuf(freq: number, amp: number, phaseDeg: number, len: number): Float32Array {
+  const buf = new Float32Array(len);
+  const w = (2 * Math.PI * freq) / ctx.sampleRate;
+  const phase = (phaseDeg * Math.PI) / 180;
+  for (let i = 0; i < len; i++) buf[i] = amp * Math.sin(w * i + phase);
+  return buf;
+}
+
+const fmSilentMsg = new Float32Array(fmN);
+let fmSweepFails = 0;
+let fmSweepWorst = 0;
+for (let deg = 0; deg < 360; deg++) {
+  const carrier = sineBuf(1000, 1, deg, fmN);
+  const out = runFmBlock(carrier, fmSilentMsg, 0);
+  let err = 0;
+  for (let i = 0; i < out.length; i++) err = Math.max(err, Math.abs(out[i] - carrier[i]));
+  fmSweepWorst = Math.max(fmSweepWorst, err);
+  if (err >= 1e-5) fmSweepFails++;
+}
+check(
+  'FM phase sweep: deviation-0 identity at all 360 phases (1 kHz)',
+  fmSweepFails === 0,
+  `fails=${fmSweepFails} worst=${fmSweepWorst}`,
+);
+
+const fm1005Out = runFmBlock(sineBuf(1005, 1, 0, fmN), fmSilentMsg, 0);
+let fm1005BestK = -1;
+let fm1005BestC = -1;
+for (let k = 35; k <= 45; k++) {
+  const fk = (k * ctx.sampleRate) / (2 * fmN);
+  let re = 0;
+  let im = 0;
+  for (let i = 0; i < fmN; i++) {
+    const ph = (2 * Math.PI * fk * i) / ctx.sampleRate;
+    re += fm1005Out[i] * Math.cos(ph);
+    im -= fm1005Out[i] * Math.sin(ph);
+  }
+  const c = re * re + im * im;
+  if (c > fm1005BestC) {
+    fm1005BestC = c;
+    fm1005BestK = k;
+  }
+}
+const fm1005Est = (fm1005BestK * ctx.sampleRate) / (2 * fmN);
+check(
+  'FM non-bin-centered 1005 Hz: estimated frequency within Fs/n',
+  Math.abs(fm1005Est - 1005) <= ctx.sampleRate / fmN,
+  `est=${fm1005Est}`,
+);
+
+let fmDegOk = true;
+for (const len of [1, 2]) {
+  const msg = sineBuf(100, 0.5, 0, len);
+  const carriers = [sineBuf(1000, 1, 0, len), sineBuf(1000, 1, 90, len), sineBuf(1000, 1, 180, len), new Float32Array(len)];
+  for (const carrier of carriers) {
+    for (const dev of [0, 5000]) {
+      const out = runFmBlock(carrier, msg, dev);
+      if (out.length !== len) fmDegOk = false;
+      for (let i = 0; i < out.length; i++) if (!Number.isFinite(out[i])) fmDegOk = false;
+    }
+  }
+}
+check('FM n=1/n=2 carriers produce finite output', fmDegOk);
 
 console.log('multiply + gain blocks:');
 check('multiply registered', getBlock('multiply') !== undefined);

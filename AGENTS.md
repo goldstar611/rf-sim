@@ -44,7 +44,7 @@ npm run smoke:store # Zustand store smoke tests (npx tsx scripts/store-smoke.ts)
 - There is no test framework; both scripts are hand-rolled assertion suites
   with `check()` + non-zero exit on failure. Plain `node` fails on the
   extensionless imports, so both run through `npx -y tsx`.
-- `scripts/smoke.ts` (190 checks) asserts engine correctness (AM math vs
+- `scripts/smoke.ts` (193 checks) asserts engine correctness (AM math vs
   closed-form reference, cycle detection, partial graphs, FFT/STFT peaks and
   round-trips, domain mismatch) plus persistence (`parseDoc` / `maxIdCounter`)
   and pure history helpers.
@@ -300,16 +300,18 @@ letter badge fallback when the letter isn't in the label. Current chords:
 `c d` delay (first `channel`-category block; category accent purple).
 
 FM convention: the block **regenerates** the carrier from the input signal —
-it estimates tone frequency (zero-crossing count over the window), amplitude
-(peak |carrier|), and initial phase (asin of the first sample, branch
-disambiguated with the second), then emits
+it estimates tone frequency (zero-crossing count over the window, including
+the final interval (n−1, n) via periodic extension), amplitude (√2·RMS of
+the samples), and initial phase (two-sample atan2 solve against
+samples[0]/samples[1]), then emits
 `y = A·sin(2π·f_c·t + φ₀ + 2π·k_f·∫m dt)` with a trapezoidal message
-integral. For bin-centered carriers (integer cycles per window, the common
-case) the estimates are exact and deviation 0 reproduces the carrier
-sample-for-sample; arbitrary carriers get ±½-cycle frequency error
-(±12.5 Hz at 20 ms) and non-tone carriers (noise, already-modulated
-signals) are not meaningful inputs. Output length is the shorter of the
-two inputs, rate follows the carrier.
+integral. For integer-cycle carriers (integer cycles per window) the
+estimates are exact at ALL phases and deviation 0 reproduces the carrier to
+~1e-6; non-integer-cycle carriers get frequency error up to ±2 crossings
+(±Fs/n Hz; ±50 Hz at default Fs/duration). Inputs shorter than 2 samples
+fall back to freq 0 / phase 0 (NaN-free). Non-tone carriers (noise,
+already-modulated signals) are not meaningful inputs. Output length is the
+shorter of the two inputs, rate follows the carrier.
 
 AWGN convention: `noiseSource` generates white Gaussian noise via the
 Box-Muller transform over a seeded mulberry32 PRNG (seeded from the integer
