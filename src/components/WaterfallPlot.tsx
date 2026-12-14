@@ -125,6 +125,7 @@ export function WaterfallPlot({ spectrogram, width, height, state, onChange }: W
       }
     }
     const floorDb = maxDb - 100;
+    const hasEnergy = maxDb > -300;
 
     const off = document.createElement('canvas');
     off.width = cols;
@@ -136,7 +137,7 @@ export function WaterfallPlot({ spectrogram, width, height, state, onChange }: W
         const frame = colFrame(c);
         for (let r = 0; r < rows; r++) {
           const db = dbAt(frame, rowBin(r));
-          const idx = clamp(Math.round(((db - floorDb) / 100) * 255), 0, 255);
+          const idx = hasEnergy ? clamp(Math.round(((db - floorDb) / 100) * 255), 0, 255) : 0;
           const color = PALETTE[idx];
           const p = (r * cols + c) * 4;
           img.data[p] = color[0];

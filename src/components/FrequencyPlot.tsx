@@ -14,6 +14,16 @@ interface FrequencyPlotProps {
 const MARGIN = { left: 46, right: 12, top: 12, bottom: 26 };
 const MAX_SPAN_DB = 120;
 
+function clamp(v: number, lo: number, hi: number): number {
+  return Math.min(Math.max(v, lo), hi);
+}
+
+function clampedView(view: PersistedPlot['view'], extent: number): { start: number; end: number } {
+  const start = clamp(view?.start ?? 0, 0, extent);
+  const end = clamp(view?.end ?? extent, start + extent / 500, extent);
+  return { start, end };
+}
+
 function fmtFreq(v: number): string {
   if (v >= 1000) {
     const k = v / 1000;
@@ -106,8 +116,9 @@ export function FrequencyPlot({ spectrum, width, height, state, onChange }: Freq
     const binWidth = sr / n;
     const nyq = sr / 2;
 
-    const f0 = auto || !view ? 0 : view.start;
-    const f1 = auto || !view ? nyq : view.end;
+    const cv = clampedView(auto ? null : view, nyq);
+    const f0 = cv.start;
+    const f1 = cv.end;
 
     const db = new Float32Array(lastBin + 1);
     for (let k = 0; k <= lastBin; k++) {
@@ -196,7 +207,7 @@ export function FrequencyPlot({ spectrum, width, height, state, onChange }: Freq
       if (auto || !spectrum) return;
       const rect = canvas.getBoundingClientRect();
       const nyq = spectrum.sampleRate / 2;
-      const cur = view ?? { start: 0, end: nyq };
+      const cur = clampedView(view, nyq);
       if (e.shiftKey) {
         const dy = e.deltaY !== 0 ? e.deltaY : e.deltaX;
         if (dy === 0) return;
@@ -235,7 +246,7 @@ export function FrequencyPlot({ spectrum, width, height, state, onChange }: Freq
           if (auto || !spectrum) return;
           e.currentTarget.setPointerCapture(e.pointerId);
           beginGesture();
-          const cur = view ?? { start: 0, end: nyquist };
+          const cur = clampedView(view, nyquist);
           const stored = frozenY(view);
           const y =
             stored.yMin !== undefined && stored.yMax !== undefined
@@ -256,7 +267,7 @@ export function FrequencyPlot({ spectrum, width, height, state, onChange }: Freq
           if (!d || !spectrum) return;
           const span = d.f1 - d.f0;
           const df = (-(e.clientX - d.startX) / pw) * span;
-          const nf0 = Math.min(Math.max(0, d.f0 + df), nyquist - span);
+          const nf0 = clamp(d.f0 + df, 0, Math.max(0, nyquist - span));
           let nyMin = d.yMin;
           let nyMax = d.yMax;
           if (panY) {
@@ -282,7 +293,7 @@ export function FrequencyPlot({ spectrum, width, height, state, onChange }: Freq
           className={`autoscale-btn nodrag ${auto ? 'on' : ''}`}
           onClick={() => {
             if (auto && spectrum && spectrum.bins.length > 0) {
-              const cur = view ?? { start: 0, end: spectrum.sampleRate / 2 };
+              const cur = clampedView(view, spectrum.sampleRate / 2);
               const { yMin, yMax } = dbRangeOf(spectrum, cur.start, cur.end);
               onChange({ auto: false, view: { start: cur.start, end: cur.end, yMin, yMax } });
             } else {

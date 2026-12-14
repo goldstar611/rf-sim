@@ -13,6 +13,16 @@ interface TimePlotProps {
 
 const MARGIN = { left: 46, right: 12, top: 12, bottom: 26 };
 
+function clamp(v: number, lo: number, hi: number): number {
+  return Math.min(Math.max(v, lo), hi);
+}
+
+function clampedView(view: PersistedPlot['view'], extent: number): { start: number; end: number } {
+  const start = clamp(view?.start ?? 0, 0, extent);
+  const end = clamp(view?.end ?? extent, start + extent / 500, extent);
+  return { start, end };
+}
+
 function fmtTick(v: number): string {
   const a = Math.abs(v);
   if (a >= 100) return v.toFixed(0);
@@ -91,8 +101,9 @@ export function TimePlot({ signal, width, height, state, onChange }: TimePlotPro
 
     const sr = signal.sampleRate;
     const dur = signal.duration;
-    const x0 = auto || !view ? 0 : view.start;
-    const x1 = auto || !view ? dur : view.end;
+    const cv = clampedView(auto ? null : view, dur);
+    const x0 = cv.start;
+    const x1 = cv.end;
 
     const n = signal.samples.length;
     const i0 = Math.max(0, Math.floor(x0 * sr));
@@ -195,7 +206,7 @@ export function TimePlot({ signal, width, height, state, onChange }: TimePlotPro
       if (auto || !signal) return;
       const rect = canvas.getBoundingClientRect();
       const dur = signal.duration;
-      const cur = view ?? { start: 0, end: dur };
+      const cur = clampedView(view, dur);
       if (e.shiftKey) {
         const dy = e.deltaY !== 0 ? e.deltaY : e.deltaX;
         if (dy === 0) return;
@@ -234,7 +245,7 @@ export function TimePlot({ signal, width, height, state, onChange }: TimePlotPro
           if (auto || !signal) return;
           e.currentTarget.setPointerCapture(e.pointerId);
           beginGesture();
-          const cur = view ?? { start: 0, end: signal.duration };
+          const cur = clampedView(view, signal.duration);
           const stored = frozenY(view);
           const y =
             stored.yMin !== undefined && stored.yMax !== undefined
@@ -256,7 +267,7 @@ export function TimePlot({ signal, width, height, state, onChange }: TimePlotPro
           const span = d.x1 - d.x0;
           const dur = signal.duration;
           const dt = (-(e.clientX - d.startX) / pw) * span;
-          const nx0 = Math.min(Math.max(0, d.x0 + dt), dur - span);
+          const nx0 = clamp(d.x0 + dt, 0, Math.max(0, dur - span));
           let nyMin = d.yMin;
           let nyMax = d.yMax;
           if (panY) {
@@ -282,7 +293,7 @@ export function TimePlot({ signal, width, height, state, onChange }: TimePlotPro
           className={`autoscale-btn nodrag ${auto ? 'on' : ''}`}
           onClick={() => {
             if (auto && signal && signal.samples.length > 0) {
-              const cur = view ?? { start: 0, end: signal.duration };
+              const cur = clampedView(view, signal.duration);
               const { yMin, yMax } = yRangeOf(signal, cur.start, cur.end);
               onChange({ auto: false, view: { start: cur.start, end: cur.end, yMin, yMax } });
             } else {
