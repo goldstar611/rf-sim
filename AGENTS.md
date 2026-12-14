@@ -39,7 +39,25 @@ npm run lint        # oxlint
 npm run preview     # serve dist/
 npm run smoke       # engine smoke tests (npx tsx scripts/smoke.ts)
 npm run smoke:store # Zustand store smoke tests (npx tsx scripts/store-smoke.ts)
+npm run test:e2e    # Playwright browser tests (tests/e2e.spec.ts; auto-starts vite dev server)
 ```
+
+- **Session gate:** Playwright is heavyweight (launches Chromium + vite dev
+  server). When running under a **local model** (e.g. LM Studio / Ollama
+  sessions), skip it by default and rely on `npm run smoke` +
+  `npm run smoke:store` instead; when in doubt or under a cloud/hosted
+  model, **ask the user whether Playwright should be used for the session**
+  before invoking `npm run test:e2e` or writing new `tests/*.spec.ts` files.
+- Playwright (`@playwright/test` devDependency) drives a real Chromium against
+  the Vite dev server (`playwright.config.ts` starts/stops it via `webServer`,
+  reusing an already-running one). Browsers live in `~/.cache/ms-playwright`
+  — run `npx playwright install chromium` after a version bump. Headless
+  tests use `chromium_headless_shell`; headed/debug runs use the full
+  `chromium` build. Artifacts (trace on failure) land in `test-results/`.
+- Node labels ("Sine Source") are `aria-label`s on the per-node name
+  `<input>`s, not visible text — select them with
+  `getByRole('textbox', { name: ... })`; the visible text is the
+  user-assigned node name (e.g. "Carrier").
 
 - There is no test framework; both scripts are hand-rolled assertion suites
   with `check()` + non-zero exit on failure. Plain `node` fails on the
