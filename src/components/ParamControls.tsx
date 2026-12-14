@@ -61,13 +61,16 @@ export function ParamControls({ def, params, onChange }: ParamControlsProps) {
               {p.unit ? ` (${p.unit})` : ''}
             </span>
             <input
-              className="nodrag"
+              className="nodrag nowheel"
               type="number"
               value={typeof value === 'number' ? value : Number(p.default)}
               min={p.min}
               max={p.max}
               step={p.step}
-              onChange={(e) => onChange(p.key, Number(e.target.value))}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                if (Number.isFinite(v)) onChange(p.key, v);
+              }}
             />
           </label>
         );

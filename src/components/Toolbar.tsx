@@ -3,7 +3,7 @@ import { useReactFlow } from '@xyflow/react';
 import { listBlocks } from '../engine/registry';
 import type { BlockCategory, BlockDef } from '../engine/types';
 import { isEditableTarget, setChordPending } from './keyboard';
-import { parseDoc } from '../state/persistence';
+import { MAX_DURATION, MAX_SAMPLE_RATE, MIN_DURATION, MIN_SAMPLE_RATE, parseDoc } from '../state/persistence';
 import { useRFStore } from '../state/store';
 
 const CATEGORY_ORDER: BlockCategory[] = ['source', 'modulation', 'noise', 'utility', 'filter', 'channel', 'graph'];
@@ -72,8 +72,12 @@ export function Toolbar() {
   const { screenToFlowPosition, setViewport: setFlowViewport, fitView } = useReactFlow();
   const [open, setOpen] = useState<MenuId | null>(null);
   const [keyOpen, setKeyOpen] = useState(false);
+  const [fsDraft, setFsDraft] = useState<string | null>(null);
+  const [durDraft, setDurDraft] = useState<string | null>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const fsRef = useRef<HTMLInputElement>(null);
+  const durRef = useRef<HTMLInputElement>(null);
 
   const blocks = useMemo(() => listBlocks(), []);
   const categories = orderedCategories(blocks);
@@ -157,6 +161,28 @@ export function Toolbar() {
     const t = window.setTimeout(() => close(), 2000);
     return () => window.clearTimeout(t);
   }, [open, keyOpen, close]);
+
+  useEffect(() => {
+    if (document.activeElement !== fsRef.current) setFsDraft(null);
+  }, [settings.sampleRate]);
+
+  useEffect(() => {
+    if (document.activeElement !== durRef.current) setDurDraft(null);
+  }, [settings.duration]);
+
+  const commitFs = () => {
+    if (fsDraft === null) return;
+    const v = Number(fsDraft);
+    if (Number.isFinite(v) && v >= MIN_SAMPLE_RATE && v <= MAX_SAMPLE_RATE) setSettings({ sampleRate: v });
+    setFsDraft(null);
+  };
+
+  const commitDur = () => {
+    if (durDraft === null) return;
+    const ms = Number(durDraft);
+    if (Number.isFinite(ms) && ms >= MIN_DURATION * 1000 && ms <= MAX_DURATION * 1000) setSettings({ duration: ms / 1000 });
+    setDurDraft(null);
+  };
 
   const onImportFile = (e: ChangeEvent<HTMLInputElement>) => {
     const input = e.target;
@@ -330,15 +356,17 @@ export function Toolbar() {
       <div className="toolbar-group">
         <span className="toolbar-label">Fs</span>
         <input
+          ref={fsRef}
           className="tinput"
           type="number"
-          value={settings.sampleRate}
-          min={2000}
-          max={1000000}
+          value={fsDraft ?? settings.sampleRate}
+          min={MIN_SAMPLE_RATE}
+          max={MAX_SAMPLE_RATE}
           step={10000}
-          onChange={(e) => {
-            const v = Number(e.target.value);
-            if (Number.isFinite(v) && v >= 2000) setSettings({ sampleRate: v });
+          onChange={(e) => setFsDraft(e.target.value)}
+          onBlur={commitFs}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') commitFs();
           }}
         />
         <span className="toolbar-label">Hz</span>
@@ -347,15 +375,17 @@ export function Toolbar() {
       <div className="toolbar-group">
         <span className="toolbar-label">duration</span>
         <input
+          ref={durRef}
           className="tinput"
           type="number"
-          value={Math.round(settings.duration * 1000)}
-          min={1}
-          max={1000}
+          value={durDraft ?? Math.round(settings.duration * 1000)}
+          min={MIN_DURATION * 1000}
+          max={MAX_DURATION * 1000}
           step={1}
-          onChange={(e) => {
-            const ms = Number(e.target.value);
-            if (Number.isFinite(ms) && ms >= 1) setSettings({ duration: ms / 1000 });
+          onChange={(e) => setDurDraft(e.target.value)}
+          onBlur={commitDur}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') commitDur();
           }}
         />
         <span className="toolbar-label">ms</span>

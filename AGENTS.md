@@ -367,7 +367,9 @@ impairments work on the current real-signal engine.
   into its first input whose domain matches the pending source and is not
   already wired. Wire mode **exits after any completed attempt**, successful
   or not. It reuses the same replace-existing-edge semantics as `onConnect`
-  (one edge per input handle) and skips clicks on form controls inside nodes.
+  (one edge per input handle) and skips clicks on form controls and `<button>`
+  elements inside nodes (plot-control buttons like `auto`/`pan y` don't start
+  or complete wires; knob clicks still count as node clicks).
   In wire mode the canvas gets a `wire-mode` class (crosshair cursor) and the
   pending source node gets a `wire-source` glow; a `.wire-banner` overlay just
   below the toolbar shows the click prompt (out of flow, so it never shifts

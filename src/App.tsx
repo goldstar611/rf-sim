@@ -73,6 +73,7 @@ function Flow() {
   }, [toggleWireMode, fitView, zoomIn, zoomOut, undo, redo]);
 
   const isValidConnection = (connection: Connection | Edge): boolean => {
+    if (connection.source === connection.target) return false;
     const targetHandle = connection.targetHandle ?? null;
     const wired = edges.some(
       (e) => e.target === connection.target && (e.targetHandle ?? null) === targetHandle,
@@ -115,6 +116,10 @@ function Flow() {
       ? getBlock(targetNode.data.blockType)?.inputs.find((p) => p.key === targetHandle.id)
       : undefined;
     if (!outPort || !inPort) return;
+    if (sourceHandle.nodeId === targetHandle.nodeId) {
+      showToast('a block cannot wire its output to its own input');
+      return;
+    }
     const wired = edges.some(
       (e) => e.target === targetHandle.nodeId && (e.targetHandle ?? null) === (targetHandle.id ?? null),
     );
@@ -137,7 +142,9 @@ function Flow() {
       onConnect={onConnect}
       onConnectEnd={onConnectEnd}
       onNodeClick={(e, node) => {
-        if (wireMode && !isEditableTarget(e.target)) wireSelectNode(node.id);
+        if (!wireMode || isEditableTarget(e.target)) return;
+        if ((e.target as Element).closest('button')) return;
+        wireSelectNode(node.id);
       }}
       isValidConnection={isValidConnection}
       nodeTypes={nodeTypes}
