@@ -44,7 +44,7 @@ npm run smoke:store # Zustand store smoke tests (npx tsx scripts/store-smoke.ts)
 - There is no test framework; both scripts are hand-rolled assertion suites
   with `check()` + non-zero exit on failure. Plain `node` fails on the
   extensionless imports, so both run through `npx -y tsx`.
-- `scripts/smoke.ts` (182 checks) asserts engine correctness (AM math vs
+- `scripts/smoke.ts` (190 checks) asserts engine correctness (AM math vs
   closed-form reference, cycle detection, partial graphs, FFT/STFT peaks and
   round-trips, domain mismatch) plus persistence (`parseDoc` / `maxIdCounter`)
   and pure history helpers.
@@ -201,6 +201,9 @@ applied window) so a bin-centered tone keeps the same calibrated peak
 magnitude as rectangular (amplitude A → 0.5). Known side effect: a
 bin-centered tone spreads beyond its own bin under any window (main-lobe
 width: ±1 bin with Hann, ±3 bins with Blackman-Harris), which is expected.
+For `n < 3` windowing is skipped and processing falls back to rectangular:
+symmetric Hann at n=2 sums to zero (coherent-gain division would divide by
+zero), and Blackman-Harris at n=2 degenerates to ~6e-5 gain.
 Invalid/unknown `window` values fall back to rectangular (same pattern as
 `size`).
 Invalid `size` values fall back to 1024. `ifft` returns the real part scaled
@@ -213,8 +216,10 @@ The `stft` block emits a `Spectrogram`: `hop = size / hopDivisor` with divisor
 (one zero-padded frame if the input is shorter than `size`). Each frame is an
 FFT of `size` samples starting at `f * hop`, windowed over the *actual* frame
 length before zero-padding and divided by the window's coherent gain, so
-bin-centered tone magnitudes stay calibrated at A/2. Invalid `size` falls
-back to 256, invalid `window` to rectangular, invalid `hop` to 1/4.
+bin-centered tone magnitudes stay calibrated at A/2. Inputs shorter than
+3 samples skip windowing (same rectangular fallback as the `fft` block).
+Invalid `size` falls back to 256, invalid `window` to rectangular, invalid
+`hop` to 1/4.
 `waterfallGraph` renders it as time × frequency × dB (100 dB dynamic window
 relative to the visible peak); its `plot.view` uses `{ start, end }` in
 seconds and `yMin`/`yMax` in Hz. Time axis covers frame starts only (last

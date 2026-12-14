@@ -30,7 +30,7 @@ export function windowSamples(kind: ParamValue, n: number): Float32Array | undef
 
 export function normalizedWindowSamples(kind: ParamValue, n: number): Float32Array | undefined {
   const w = windowSamples(kind, n);
-  if (!w) return undefined;
+  if (!w || n < 3) return undefined;
   let sum = 0;
   for (let i = 0; i < n; i++) sum += w[i];
   const scale = n / sum;

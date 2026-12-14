@@ -3,6 +3,7 @@ import { fftInPlace } from '../src/engine/fft';
 import { defaultParams, getBlock, registerBlock } from '../src/engine/registry';
 import '../src/engine/blocks';
 import { isSpectrogram, isSpectrum } from '../src/engine/types';
+import { normalizedWindowSamples } from '../src/engine/windows';
 import type { BlockDef, EngineEdge, EngineNode, EngineContext } from '../src/engine/types';
 import { createHistory, HISTORY_LIMIT, pushHistory, redoHistory, undoHistory } from '../src/state/history';
 import { maxIdCounter, parseDoc } from '../src/state/persistence';
@@ -482,6 +483,71 @@ if (isSpectrum(invWinSpec)) {
   }
 }
 check('invalid window treated as rectangular', invOtherMag < 0.01, `got ${invOtherMag}`);
+
+console.log('zero-sum window guard (n=2):');
+const tinyCtx: EngineContext = { sampleRate: 2000, duration: 0.001 };
+const hannW2 = normalizedWindowSamples('hann', 2);
+check(
+  'normalizedWindowSamples hann n=2 has no NaN',
+  hannW2 === undefined || Array.from(hannW2).every((v) => Number.isFinite(v)),
+);
+const bhW2 = normalizedWindowSamples('blackmanHarris', 2);
+check(
+  'normalizedWindowSamples blackmanHarris n=2 has no NaN',
+  bhW2 === undefined || Array.from(bhW2).every((v) => Number.isFinite(v)),
+);
+
+const tinySrc: EngineNode = {
+  id: 'tw-src',
+  type: 'sineSource',
+  params: { ...defaultParams('sineSource'), frequency: 500 },
+};
+const tinyNodes: EngineNode[] = [
+  tinySrc,
+  { id: 'tw-rect', type: 'fft', params: { size: '256', window: 'rectangular' } },
+  { id: 'tw-hann', type: 'fft', params: { size: '256', window: 'hann' } },
+  { id: 'tw-bh', type: 'fft', params: { size: '256', window: 'blackmanHarris' } },
+];
+const tinyEdges: EngineEdge[] = [
+  { id: 'tw1', source: 'tw-src', sourceHandle: 'signal', target: 'tw-rect', targetHandle: 'signal' },
+  { id: 'tw2', source: 'tw-src', sourceHandle: 'signal', target: 'tw-hann', targetHandle: 'signal' },
+  { id: 'tw3', source: 'tw-src', sourceHandle: 'signal', target: 'tw-bh', targetHandle: 'signal' },
+];
+const tinyRes = evaluate(tinyNodes, tinyEdges, tinyCtx);
+const allBinsFinite = (spec: unknown): boolean => {
+  if (!isSpectrum(spec)) return false;
+  return Array.from(spec.bins).every((v) => Number.isFinite(v));
+};
+const binsIdentical = (a: unknown, b: unknown): boolean => {
+  if (!isSpectrum(a) || !isSpectrum(b) || a.bins.length !== b.bins.length) return false;
+  for (let i = 0; i < a.bins.length; i++) if (a.bins[i] !== b.bins[i]) return false;
+  return true;
+};
+check('2-sample fft hann bins all finite', allBinsFinite(tinyRes.results['tw-hann']?.spectrum));
+check('2-sample fft blackmanHarris bins all finite', allBinsFinite(tinyRes.results['tw-bh']?.spectrum));
+check(
+  '2-sample fft hann falls back to rectangular',
+  binsIdentical(tinyRes.results['tw-hann']?.spectrum, tinyRes.results['tw-rect']?.spectrum),
+);
+check(
+  '2-sample fft blackmanHarris falls back to rectangular',
+  binsIdentical(tinyRes.results['tw-bh']?.spectrum, tinyRes.results['tw-rect']?.spectrum),
+);
+
+const tinyStftRes = evaluate(
+  [tinySrc, { id: 'tw-stft', type: 'stft', params: defaultParams('stft') }],
+  [{ id: 'tw4', source: 'tw-src', sourceHandle: 'signal', target: 'tw-stft', targetHandle: 'signal' }],
+  tinyCtx,
+);
+const tinySg = tinyStftRes.results['tw-stft']?.spectrogram;
+check(
+  '2-sample stft frames all finite',
+  isSpectrogram(tinySg) && tinySg.frames.every((f) => Array.from(f).every((v) => Number.isFinite(v))),
+);
+check(
+  '2-sample stft frame carries signal',
+  isSpectrogram(tinySg) && tinySg.frames.some((f) => Array.from(f).some((v) => v !== 0)),
+);
 
 console.log('domain mismatch:');
 const domNodes: EngineNode[] = [
