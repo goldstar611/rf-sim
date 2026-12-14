@@ -62,15 +62,19 @@ npm run test:e2e    # Playwright browser tests (tests/e2e.spec.ts; auto-starts v
 - There is no test framework; both scripts are hand-rolled assertion suites
   with `check()` + non-zero exit on failure. Plain `node` fails on the
   extensionless imports, so both run through `npx -y tsx`.
-- `scripts/smoke.ts` (214 checks) asserts engine correctness (AM math vs
+- `scripts/smoke.ts` (247 checks) asserts engine correctness (AM math vs
   closed-form reference, cycle detection, partial graphs, FFT/STFT peaks and
-  round-trips, domain mismatch) plus persistence (`parseDoc` / `maxIdCounter`,
-  settings clamping) and pure history helpers.
-- `scripts/store-smoke.ts` (30 checks) exercises the live Zustand store:
+  round-trips, domain mismatch, FFT vs naive-DFT reference, evaluate
+  robustness: edge handling, exception containment, last-wins, determinism)
+  plus persistence (`parseDoc` / `maxIdCounter`, settings clamping,
+  `writeDoc` quota errors) and pure history helpers.
+- `scripts/store-smoke.ts` (36 checks) exercises the live Zustand store:
   add/undo/redo, one step per gesture (knob/node drag), 400 ms coalescing for
-  name/settings, Reset/Import undoability, viewport excluded from history, and
-  STFT → waterfall wiring. It calls `process.exit()` so the store's autosave
-  timers cannot keep Node alive.
+  name/settings, Reset/Import undoability, viewport excluded from history,
+  STFT → waterfall wiring, autosave debounce (via the `storage-mock` module
+  imported before the store so hydration + autosave hit a Map-backed
+  localStorage), and default-params purity across Reset. It calls
+  `process.exit()` so the store's autosave timers cannot keep Node alive.
 - `dist/` output is fully static. Add `base: './'` to `vite.config.ts` if the
   artifact must open via `file://` (current build uses absolute paths).
 

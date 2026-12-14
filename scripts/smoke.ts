@@ -6,7 +6,7 @@ import { isSpectrogram, isSpectrum } from '../src/engine/types';
 import { normalizedWindowSamples } from '../src/engine/windows';
 import type { BlockDef, EngineEdge, EngineNode, EngineContext, Signal } from '../src/engine/types';
 import { createHistory, HISTORY_LIMIT, pushHistory, redoHistory, undoHistory } from '../src/state/history';
-import { maxIdCounter, parseDoc } from '../src/state/persistence';
+import { maxIdCounter, parseDoc, writeDoc } from '../src/state/persistence';
 import { useRFStore } from '../src/state/store';
 import type { PersistedDoc } from '../src/state/persistence';
 
@@ -54,6 +54,115 @@ const halfRate: BlockDef = {
   },
 };
 registerBlock(halfRate);
+
+const markA: BlockDef = {
+  type: 'markA',
+  label: 'Mark A',
+  category: 'utility',
+  inputs: [],
+  outputs: [{ key: 'signal', label: 'signal', domain: 'time' }],
+  params: [],
+  process: (_inputs, _params, c: EngineContext) => ({
+    signal: { samples: new Float32Array([11]), sampleRate: c.sampleRate, duration: 1 / c.sampleRate },
+  }),
+};
+registerBlock(markA);
+
+const markB: BlockDef = {
+  type: 'markB',
+  label: 'Mark B',
+  category: 'utility',
+  inputs: [],
+  outputs: [{ key: 'signal', label: 'signal', domain: 'time' }],
+  params: [],
+  process: (_inputs, _params, c: EngineContext) => ({
+    signal: { samples: new Float32Array([22]), sampleRate: c.sampleRate, duration: 1 / c.sampleRate },
+  }),
+};
+registerBlock(markB);
+
+const srcAt: BlockDef = {
+  type: 'srcAt',
+  label: 'Fixed Rate Source',
+  category: 'utility',
+  inputs: [],
+  outputs: [{ key: 'signal', label: 'signal', domain: 'time' }],
+  params: [],
+  process: (_inputs, params, _c: EngineContext) => {
+    const rate = Number(params.rate);
+    return {
+      signal: {
+        samples: new Float32Array(4).fill(1),
+        sampleRate: rate,
+        duration: 4 / rate,
+      },
+    };
+  },
+};
+registerBlock(srcAt);
+
+const bin: BlockDef = {
+  type: 'bin',
+  label: 'Test Bin',
+  category: 'utility',
+  inputs: [
+    { key: 'a', label: 'a', domain: 'time' },
+    { key: 'b', label: 'b', domain: 'time' },
+  ],
+  outputs: [{ key: 'out', label: 'out', domain: 'time' }],
+  params: [],
+  process: (blockInputs) => {
+    const a = blockInputs.a;
+    const b = blockInputs.b;
+    if (!a || !b || isSpectrum(a) || isSpectrum(b)) return {};
+    const n = Math.min(a.samples.length, b.samples.length);
+    const out = new Float32Array(n);
+    for (let i = 0; i < n; i++) out[i] = a.samples[i] + b.samples[i];
+    return { out: { samples: out, sampleRate: a.sampleRate, duration: n / a.sampleRate } };
+  },
+};
+registerBlock(bin);
+
+const tri: BlockDef = {
+  type: 'tri',
+  label: 'Test Tri',
+  category: 'utility',
+  inputs: [
+    { key: 'x', label: 'x', domain: 'time' },
+    { key: 'y', label: 'y', domain: 'time' },
+    { key: 'z', label: 'z', domain: 'time' },
+  ],
+  outputs: [{ key: 'out', label: 'out', domain: 'time' }],
+  params: [],
+  process: () => ({}),
+};
+registerBlock(tri);
+
+const thrower: BlockDef = {
+  type: 'thrower',
+  label: 'Thrower',
+  category: 'utility',
+  inputs: [],
+  outputs: [{ key: 'signal', label: 'signal', domain: 'time' }],
+  params: [],
+  process: () => {
+    throw new Error('boom-42');
+  },
+};
+registerBlock(thrower);
+
+const throwerNonError: BlockDef = {
+  type: 'throwerNonError',
+  label: 'Thrower Non Error',
+  category: 'utility',
+  inputs: [],
+  outputs: [{ key: 'signal', label: 'signal', domain: 'time' }],
+  params: [],
+  process: () => {
+    throw 'not-an-error';
+  },
+};
+registerBlock(throwerNonError);
 
 const nodes: EngineNode[] = [
   { id: 'carrier', type: 'sineSource', params: defaultParams('sineSource') },
@@ -336,6 +445,133 @@ check(
 check('mismatched node produces no output', Object.keys(mis.results.am ?? {}).length === 0);
 check('no false errors on other nodes', Object.keys(mis.errors).length === 1, JSON.stringify(mis.errors));
 
+console.log('evaluate robustness:');
+{
+  const edge = (source: string, target: string, targetHandle: string, id: string): EngineEdge => ({
+    id,
+    source,
+    sourceHandle: 'signal',
+    target,
+    targetHandle,
+  });
+  const ghostRes = evaluate(
+    [
+      { id: 'g-a', type: 'markA', params: {} },
+      { id: 'g-b', type: 'bin', params: {} },
+    ],
+    [edge('ghost', 'g-b', 'a', 'gx'), edge('g-a', 'g-b', 'a', 'g1'), edge('g-a', 'g-b', 'b', 'g2')],
+    ctx,
+  );
+  check('missing-source edge skipped without errors', Object.keys(ghostRes.errors).length === 0, JSON.stringify(ghostRes.errors));
+  const ghostInputs = ghostRes.inputs['g-b'] ?? {};
+  check('missing-source edge injects no undefined-keyed inputs', !('' in ghostInputs) && Object.values(ghostInputs).every((v) => v !== undefined), JSON.stringify(Object.keys(ghostInputs)));
+  check('downstream of missing-source edge still evaluates', (ghostRes.results['g-b']?.out as Signal | undefined)?.samples?.[0] === 22);
+
+  const lw1 = evaluate(
+    [
+      { id: 'ma', type: 'markA', params: {} },
+      { id: 'mb', type: 'markB', params: {} },
+      { id: 'c1', type: 'bin', params: {} },
+    ],
+    [edge('ma', 'c1', 'b', 'l0'), edge('ma', 'c1', 'a', 'l1'), edge('mb', 'c1', 'a', 'l2')],
+    ctx,
+  );
+  check('duplicate handle edges: last edge wins (22+11=33)', (lw1.results.c1?.out as Signal | undefined)?.samples?.[0] === 33);
+  const lw2 = evaluate(
+    [
+      { id: 'ma', type: 'markA', params: {} },
+      { id: 'mb', type: 'markB', params: {} },
+      { id: 'c1', type: 'bin', params: {} },
+    ],
+    [edge('ma', 'c1', 'b', 'l0'), edge('mb', 'c1', 'a', 'l2'), edge('ma', 'c1', 'a', 'l1')],
+    ctx,
+  );
+  check('duplicate handle edges: reversed order (11+11=22)', (lw2.results.c1?.out as Signal | undefined)?.samples?.[0] === 22);
+
+  const triRes = evaluate(
+    [
+      { id: 'r1', type: 'srcAt', params: { rate: 1000 } },
+      { id: 'r2', type: 'srcAt', params: { rate: 2000 } },
+      { id: 'r3', type: 'srcAt', params: { rate: 3000 } },
+      { id: 't1', type: 'tri', params: {} },
+    ],
+    [edge('r1', 't1', 'x', 't0'), edge('r2', 't1', 'y', 't1'), edge('r3', 't1', 'z', 't2')],
+    ctx,
+  );
+  check(
+    '3+ rates: message reports the first two',
+    triRes.errors.t1 === 'sample rate mismatch (1000 Hz vs 2000 Hz) — connect a resampler block',
+    triRes.errors.t1,
+  );
+
+  const domRateRes = evaluate(
+    [
+      { id: 'd1', type: 'srcAt', params: { rate: 1000 } },
+      { id: 'd2', type: 'fft', params: { size: '256' } },
+      { id: 'd3', type: 'bin', params: {} },
+    ],
+    [
+      { id: 'dr0', source: 'd1', sourceHandle: 'signal', target: 'd3', targetHandle: 'a' },
+      { id: 'dr1', source: 'd1', sourceHandle: 'signal', target: 'd2', targetHandle: 'signal' },
+      { id: 'dr2', source: 'd2', sourceHandle: 'spectrum', target: 'd3', targetHandle: 'b' },
+    ],
+    ctx,
+  );
+  check('domain error takes precedence over rate error', (domRateRes.errors.d3 ?? '').startsWith('domain mismatch'), domRateRes.errors.d3);
+
+  const throwRes = evaluate(
+    [
+      { id: 'th', type: 'thrower', params: {} },
+      { id: 'tb', type: 'bin', params: {} },
+    ],
+    [edge('th', 'tb', 'a', 'th0'), edge('th', 'tb', 'b', 'th1')],
+    ctx,
+  );
+  check('process exception message captured', throwRes.errors.th === 'boom-42', throwRes.errors.th);
+  check('process exception leaves results undefined', throwRes.results.th === undefined);
+  check('downstream of thrower returns {} without crash', throwRes.results.tb !== undefined && Object.keys(throwRes.results.tb).length === 0);
+
+  const nonErrorRes = evaluate([{ id: 'tn', type: 'throwerNonError', params: {} }], [], ctx);
+  check('non-Error throw falls back to generic message', nonErrorRes.errors.tn === 'process failed', nonErrorRes.errors.tn);
+
+  const unknownRes = evaluate(
+    [
+      { id: 'u1', type: 'no-such-block', params: {} },
+      { id: 'u2', type: 'bin', params: {} },
+    ],
+    [edge('u1', 'u2', 'a', 'u0'), edge('u1', 'u2', 'b', 'u1e')],
+    ctx,
+  );
+  check('unknown block type errors the node', (unknownRes.errors.u1 ?? '').includes('unknown block type'), unknownRes.errors.u1);
+  check('downstream of unknown block type unaffected', unknownRes.results.u1 === undefined && unknownRes.results.u2 !== undefined && Object.keys(unknownRes.results.u2).length === 0);
+
+  const purityNodes: EngineNode[] = [
+    { id: 'p1', type: 'markA', params: {} },
+    { id: 'p2', type: 'fft', params: { size: '256' } },
+  ];
+  const purityEdges: EngineEdge[] = [{ id: 'pe0', source: 'p1', sourceHandle: 'signal', target: 'p2', targetHandle: 'signal' }];
+  const snapN = JSON.stringify(purityNodes);
+  const snapE = JSON.stringify(purityEdges);
+  const ev1 = evaluate(purityNodes, purityEdges, ctx);
+  const ev2 = evaluate(purityNodes, purityEdges, ctx);
+  check(
+    'evaluate does not mutate nodes/edges/ctx inputs',
+    JSON.stringify(purityNodes) === snapN && JSON.stringify(purityEdges) === snapE,
+  );
+  const bins1 = (ev1.results.p2?.spectrum as { bins: Float32Array } | undefined)?.bins;
+  const bins2 = (ev2.results.p2?.spectrum as { bins: Float32Array } | undefined)?.bins;
+  check(
+    'repeated evaluation is deterministic',
+    bins1 !== undefined && bins2 !== undefined && bins1.length === bins2.length && Array.from(bins1).every((v, i) => v === bins2[i]),
+  );
+
+  const p1 = defaultParams('sineSource');
+  const p2 = defaultParams('sineSource');
+  check('defaultParams returns a fresh object each call', p1 !== p2 && JSON.stringify(p1) === JSON.stringify(p2));
+  p1.frequency = 999;
+  check('defaultParams mutation does not leak', defaultParams('sineSource').frequency === 1000);
+}
+
 console.log('fft core:');
 const impulse = new Float32Array(16);
 impulse[0] = 1;
@@ -345,6 +581,78 @@ for (let k = 0; k < 8; k++) {
   if (Math.abs(impulse[k * 2] - 1) > 1e-5 || Math.abs(impulse[k * 2 + 1]) > 1e-5) impulseFlat = false;
 }
 check('impulse -> flat unit spectrum', impulseFlat);
+
+console.log('fft core vs float64 reference:');
+function naiveDft(x: Float64Array, sign: number): { re: Float64Array; im: Float64Array } {
+  const n = x.length;
+  const re = new Float64Array(n);
+  const im = new Float64Array(n);
+  for (let k = 0; k < n; k++) {
+    let sr = 0;
+    let si = 0;
+    for (let t = 0; t < n; t++) {
+      const ang = (sign * 2 * Math.PI * k * t) / n;
+      sr += x[t] * Math.cos(ang);
+      si += x[t] * Math.sin(ang);
+    }
+    re[k] = sr;
+    im[k] = si;
+  }
+  return { re, im };
+}
+function packReal(x: Float32Array): Float32Array {
+  const reim = new Float32Array(x.length * 2);
+  for (let i = 0; i < x.length; i++) reim[i * 2] = x[i];
+  return reim;
+}
+{
+  const n = 256;
+  let seed = 256;
+  const rnd = () => {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    return seed / 0x7fffffff;
+  };
+  const x32 = new Float32Array(n);
+  for (let i = 0; i < n; i++) x32[i] = rnd() * 2 - 1;
+  const ref = naiveDft(Float64Array.from(x32), -1);
+  const got = packReal(x32);
+  fftInPlace(got, -1);
+  let maxRef = 0;
+  let maxErr = 0;
+  for (let i = 0; i < n; i++) {
+    maxErr = Math.max(maxErr, Math.abs(got[i * 2] - ref.re[i]), Math.abs(got[i * 2 + 1] - ref.im[i]));
+    maxRef = Math.max(maxRef, Math.abs(ref.re[i]), Math.abs(ref.im[i]));
+  }
+  check('fftInPlace matches naive float64 DFT (n=256)', maxErr / maxRef < 1e-5, `relPeak=${(maxErr / maxRef).toExponential(2)}`);
+
+  const rt = packReal(x32);
+  fftInPlace(rt, 1);
+  fftInPlace(rt, -1);
+  let rtErr = 0;
+  for (let i = 0; i < n; i++) rtErr = Math.max(rtErr, Math.abs(rt[i * 2] - n * x32[i]));
+  check('fft(+1) then fft(-1) round-trips to n*x', rtErr / n < 1e-5, `perSample=${(rtErr / n).toExponential(2)}`);
+
+  const one = new Float32Array([3, 4]);
+  fftInPlace(one, -1);
+  check('n=1 transform is an identity', one[0] === 3 && one[1] === 4);
+  const two = new Float32Array([5, 0, 1, 0]);
+  fftInPlace(two, -1);
+  check('n=2 butterfly is [a+b, a-b]', two[0] === 6 && two[1] === 0 && two[2] === 4 && two[3] === 0);
+  let threw = false;
+  try {
+    fftInPlace(new Float32Array(0), -1);
+  } catch {
+    threw = true;
+  }
+  check('n=0 throws', threw);
+  threw = false;
+  try {
+    fftInPlace(new Float32Array(6), -1);
+  } catch {
+    threw = true;
+  }
+  check('non-power-of-two throws', threw);
+}
 
 console.log('fft block (coherent tone):');
 const toneFreq = (10 * ctx.sampleRate) / 1024;
@@ -572,6 +880,22 @@ check(
   'normalizedWindowSamples blackmanHarris n=2 has no NaN',
   bhW2 === undefined || Array.from(bhW2).every((v) => Number.isFinite(v)),
 );
+check('normalizedWindowSamples hann n=2 falls back to rectangular (undefined)', hannW2 === undefined);
+check('normalizedWindowSamples blackmanHarris n=2 falls back to rectangular (undefined)', bhW2 === undefined);
+const hannW3 = normalizedWindowSamples('hann', 3);
+check(
+  'hann n=3 normalizes to [0, 3, 0] (mean 1)',
+  hannW3 !== undefined && hannW3[0] === 0 && hannW3[1] === 3 && hannW3[2] === 0,
+  `got [${hannW3?.[0]}, ${hannW3?.[1]}, ${hannW3?.[2]}]`,
+);
+for (const kind of ['hann', 'blackmanHarris'] as const) {
+  for (const wn of [256, 1024]) {
+    const w = normalizedWindowSamples(kind, wn);
+    let wSum = 0;
+    if (w) for (let i = 0; i < wn; i++) wSum += w[i];
+    check(`${kind} n=${wn} normalized mean = 1 (coherent gain)`, w !== undefined && Math.abs(wSum / wn - 1) < 1e-6, `mean=${(wSum / wn).toFixed(6)}`);
+  }
+}
 
 const tinySrc: EngineNode = {
   id: 'tw-src',
@@ -885,6 +1209,19 @@ check('round-trip: keeps boolean param', reparsed?.nodes[1].data.params.peakNorm
 check('round-trip: keeps string param', reparsed?.nodes[2].data.params.size === '2048');
 check('round-trip: maxIdCounter = 3', reparsed !== null && maxIdCounter(reparsed) === 3);
 
+console.log('writeDoc error handling:');
+{
+  const prevStorage = (globalThis as unknown as { localStorage?: unknown }).localStorage;
+  (globalThis as unknown as { localStorage?: unknown }).localStorage = {
+    setItem: () => {
+      throw new Error('QuotaExceeded');
+    },
+  };
+  const quotaOk = writeDoc(exportDoc as unknown as PersistedDoc);
+  (globalThis as unknown as { localStorage?: unknown }).localStorage = prevStorage;
+  check('writeDoc catches quota errors and returns false', quotaOk === false);
+}
+
 console.log('FM modulator:');
 check('fmModulator registered', getBlock('fmModulator') !== undefined);
 function runFm(deviation: number, carrierPhase = 0): Float32Array {
@@ -1113,6 +1450,49 @@ check('lowpass: cutoff >= Nyquist is passthrough', (() => {
 })());
 const lpPartial = evaluate([{ id: 'lp0', type: 'lowpassFilter', params: defaultParams('lowpassFilter') }], [], ctx).results.lp0;
 check('lowpass missing input returns {}', lpPartial !== undefined && Object.keys(lpPartial).length === 0);
+
+console.log('lowpass impulse centering + fc gain:');
+{
+  const lpN = 4000;
+  const impulseIn = new Float32Array(lpN);
+  impulseIn[lpN / 2] = 1;
+  const impulseOut = getBlock('lowpassFilter')!.process(
+    { in: { samples: impulseIn, sampleRate: ctx.sampleRate, duration: lpN / ctx.sampleRate } },
+    { ...defaultParams('lowpassFilter'), cutoff: 10000, taps: 31, window: 'rectangular' },
+    ctx,
+  ).signal as Signal;
+  let lpPeakIdx = -1;
+  let lpPeakVal = 0;
+  for (let i = 0; i < lpN; i++) {
+    if (Math.abs(impulseOut.samples[i]) > lpPeakVal) {
+      lpPeakVal = Math.abs(impulseOut.samples[i]);
+      lpPeakIdx = i;
+    }
+  }
+  check('lowpass impulse peak lands on input sample (zero group delay)', lpPeakIdx === lpN / 2, `peak at ${lpPeakIdx}, expect ${lpN / 2}`);
+
+  function goertzelAmp(x: Float32Array, freq: number): number {
+    const k = (2 * Math.PI * freq) / ctx.sampleRate;
+    const c = 2 * Math.cos(k);
+    let s1 = 0;
+    let s2 = 0;
+    for (let i = 0; i < x.length; i++) {
+      const s0 = x[i] + c * s1 - s2;
+      s2 = s1;
+      s1 = s0;
+    }
+    const re = s1 - s2 * Math.cos(k);
+    const im = s2 * Math.sin(k);
+    return (2 / x.length) * Math.hypot(re, im);
+  }
+  const fcTone = lpTone(4000);
+  const fcOut = runLp(fcTone);
+  const edgeN2 = 300;
+  const inSeg = fcTone.samples.slice(edgeN2, fcTone.samples.length - edgeN2);
+  const outSeg = fcOut.samples.slice(edgeN2, fcOut.samples.length - edgeN2);
+  const fcGain = goertzelAmp(outSeg, 4000) / goertzelAmp(inSeg, 4000);
+  check('lowpass gain at cutoff is 0.5 (-6 dB)', Math.abs(fcGain - 0.5) < 0.05, `gain=${fcGain.toFixed(4)}`);
+}
 
 console.log('square source:');
 check('squareSource registered', getBlock('squareSource') !== undefined);

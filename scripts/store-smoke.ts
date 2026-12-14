@@ -1,4 +1,5 @@
 import type { NodeChangeset } from '@xyflow/react';
+import { clearStorage, storedDoc } from './storage-mock';
 import { isSpectrogram } from '../src/engine/types';
 import { converterForDomains, domainMismatchMessage, useRFStore, type BlockFlowNode } from '../src/state/store';
 
@@ -167,6 +168,40 @@ async function main() {
   check(
     'spectrogram mismatch message omits converter hint',
     domainMismatchMessage('spectrogram', 'time') === 'domain mismatch: spectrogram output into time input',
+  );
+
+  console.log('store: autosave (300 ms debounce)');
+  clearStorage();
+  const autosaveTarget = s().nodes[0];
+  s().setParam(autosaveTarget.id, 'frequency', 777);
+  await new Promise((r) => setTimeout(r, 150));
+  check('no autosave write before 300 ms', storedDoc() === null);
+  await new Promise((r) => setTimeout(r, 250));
+  const savedAfterParam = storedDoc();
+  check(
+    'param change persists after 300 ms',
+    (savedAfterParam?.nodes as Array<Record<string, { data: { params: Record<string, unknown> } }>> | undefined)?.some(
+      (n) => n.id === autosaveTarget.id && n.data.params.frequency === 777,
+    ) === true,
+  );
+  s().setViewport({ x: 77, y: 0, zoom: 1 });
+  await new Promise((r) => setTimeout(r, 400));
+  check('viewport-only change persists', (storedDoc()?.viewport as { x: number } | undefined)?.x === 77);
+
+  console.log('store: reset clears storage, autosave rewrites default');
+  clearStorage();
+  s().resetGraph();
+  check('resetGraph clears storage synchronously', storedDoc() === null);
+  await new Promise((r) => setTimeout(r, 400));
+  check('autosave rewrites the default doc', (storedDoc()?.nodes as unknown[] | undefined)?.length === 4);
+
+  console.log('store: reset does not corrupt block defaults');
+  const defaultsBefore = JSON.stringify(s().nodes.find((n) => n.id === 'sineSource-1')?.data.params);
+  s().setParam('sineSource-1', 'frequency', 4321);
+  s().resetGraph();
+  check(
+    'default params pristine after mutate + reset',
+    JSON.stringify(s().nodes.find((n) => n.id === 'sineSource-1')?.data.params) === defaultsBefore,
   );
 
   if (failures > 0) {
