@@ -111,7 +111,8 @@ sinks/plots.
   domain (`errors[id] = 'domain mismatch (...)'`) and skips it;
   `isValidConnection` in App.tsx rejects cross-domain edges in the UI (it
   looks up both port defs via the registry).
-- `evaluate()` topologically sorts nodes (Kahn), flags non-reachable nodes as
+- `evaluate()` topologically sorts nodes (Kahn), flags every node it cannot
+  reach — cycle members and their descendants — as
   `errors[id] = 'cycle detected'`, catches process exceptions per node, and
   wires edges into `inputs[targetHandle]`. **If multiple edges target one
   handle, the last edge in the array wins silently** — the store's
@@ -160,6 +161,9 @@ message product; μ=1, normalize off gives the unity product
 | `lowpassFilter` | Lowpass Filter | `filter` | in (time)        | signal  | cutoff (knob 50–25000 Hz, log, default 4000), taps (knob 7–127 odd, default 31), window (select rectangular/hann/blackmanHarris, default hann) |
 | `delay`       | Delay         | `channel`  | in (time)          | signal  | delay (knob 0–50 ms, step 0.1, default 1) — D = round(ms/1000·Fs) sample delay |
 
+`squareSource` duty uses the `frac < duty` convention: duty 0 outputs all
+−amp, duty 100 all +amp — the DC level inverts between the extremes.
+
 The `add` block sums two time-domain signals sample-wise (same convention as
 other multi-input blocks: output length is the shorter of the two inputs,
 output rate/duration follow input A). It returns `{}` until both inputs are
@@ -171,10 +175,14 @@ detection ahead of a future lowpass filter); `gain` applies a linear factor
 
 `lowpassFilter` is a windowed-sinc FIR: taps `h[k] = 2·fc/Fs·sinc(2·fc/Fs·(k−M))·w[k]`
 normalized to unity DC gain (Σh = 1), convolved **centered** ('same', zero
-padding past the edges) so there is no group delay — edge transients are the
-only artifact of the finite window. `cutoff ≥ Nyquist` short-circuits to a
-passthrough copy. `taps` is forced odd within 7–127 (even rounds up);
-unknown `window` values fall back to rectangular (same pattern as `fft`).
+padding past the edges) so there is no group delay — the only artifacts of
+the finite window are edge transients: zero-padding attenuates the first/last
+(taps−1)/2 samples (measured: DC input, 31-tap Hann → y[0] ≈ 0.60). `fc` is
+the transition *center*: measured gain **at** `fc` is 0.5 (−6 dB) for all
+windows/taps, and the −3 dB point sits near 0.9·`fc` (standard windowed-sinc
+property). `cutoff ≥ Nyquist` short-circuits to a passthrough copy. `taps` is
+forced odd within 7–127 (even rounds up); unknown `window` values fall back
+to rectangular (same pattern as `fft`).
 
 `delay` is a delay line over the finite eval buffer: `out[n] = in[n − D]`
 with `D = round(delay/1000·Fs)`; samples before `D` are zero (signal hasn't
@@ -198,9 +206,11 @@ rectangular): the Hann and Blackman-Harris windows are applied over the
 *actual* `n` samples before zero-padding (never over the padded length), and
 the windowed samples are divided by the window's coherent gain (mean of the
 applied window) so a bin-centered tone keeps the same calibrated peak
-magnitude as rectangular (amplitude A → 0.5). Known side effect: a
-bin-centered tone spreads beyond its own bin under any window (main-lobe
-width: ±1 bin with Hann, ±3 bins with Blackman-Harris), which is expected.
+magnitude as rectangular: `bins` hold A·N/2 for an amplitude-A tone, and
+the plots divide by `fftSize`, so the *displayed* peak is A/2. Known
+side effect: a bin-centered tone spreads beyond its own bin under any
+window (main-lobe width: ±1 bin with Hann, ±3 bins with Blackman-Harris),
+which is expected.
 For `n < 3` windowing is skipped and processing falls back to rectangular:
 symmetric Hann at n=2 sums to zero (coherent-gain division would divide by
 zero), and Blackman-Harris at n=2 degenerates to ~6e-5 gain.
@@ -216,7 +226,8 @@ The `stft` block emits a `Spectrogram`: `hop = size / hopDivisor` with divisor
 (one zero-padded frame if the input is shorter than `size`). Each frame is an
 FFT of `size` samples starting at `f * hop`, windowed over the *actual* frame
 length before zero-padding and divided by the window's coherent gain, so
-bin-centered tone magnitudes stay calibrated at A/2. Inputs shorter than
+bin-centered tone magnitudes stay calibrated (bins hold A·size/2; the
+waterfall displays |bin|/size → A/2). Inputs shorter than
 3 samples skip windowing (same rectangular fallback as the `fft` block).
 Invalid `size` falls back to 256, invalid `window` to rectangular, invalid
 `hop` to 1/4.
@@ -363,21 +374,25 @@ impairments work on the current real-signal engine.
 - **Wire tool (`w`):** pressing `w` toggles a LabVIEW-style two-click wiring
   mode (state in the store: `wireMode` / `wireSource`; `Escape` or `w` exits).
   First click on a node picks its first output port as the pending source
-  (sinks have no outputs and are ignored); second click on another node wires
-  into its first input whose domain matches the pending source and is not
-  already wired. Wire mode **exits after any completed attempt**, successful
-  or not. It reuses the same replace-existing-edge semantics as `onConnect`
-  (one edge per input handle) and skips clicks on form controls and `<button>`
-  elements inside nodes (plot-control buttons like `auto`/`pan y` don't start
-  or complete wires; knob clicks still count as node clicks).
+  (sinks have no outputs: clicking one toasts "that block has no output
+  ports" and wire mode **stays on** — deliberate, informative retry; clicking
+  the pending source node itself is a no-op); second click on another node
+  wires into its first input whose domain matches the pending source and is
+  not already wired. Wire mode **exits after any completed second-click
+  attempt**, successful or not. It reuses the same replace-existing-edge
+  semantics as `onConnect` (one edge per input handle) and skips clicks on
+  form controls and `<button>` elements inside nodes (plot-control buttons
+  like `auto`/`pan y` don't start or complete wires; knob clicks still count
+  as node clicks).
   In wire mode the canvas gets a `wire-mode` class (crosshair cursor) and the
   pending source node gets a `wire-source` glow; a `.wire-banner` overlay just
   below the toolbar shows the click prompt (out of flow, so it never shifts
   the toolbar).
-  Failed attempts are no longer silent: they exit wire mode AND raise a toast
-  (`showToast` in the store) explaining why — no outputs / no inputs / input
-  already wired / domain mismatch with an FFT / IFFT / STFT (or IFFT then
-  STFT) suggestion based on the source→target pair.
+  Failed attempts are no longer silent: they raise a toast (`showToast` in
+  the store) explaining why — no outputs / no inputs / input already wired /
+  domain mismatch with an FFT / IFFT / STFT (or IFFT then STFT) suggestion
+  based on the source→target pair. Every failure exits wire mode EXCEPT the
+  sink first-click (no outputs), which keeps it on.
 - **Cross-domain connection feedback:** cross-domain edges are still rejected
   by `isValidConnection` (App.tsx), but three layers of UI explain it:
   1. `onConnectEnd` in App.tsx fires for rejected drops with
