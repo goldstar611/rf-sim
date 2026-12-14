@@ -30,7 +30,7 @@ const resampler: BlockDef = {
       const b = sig.samples[Math.min(i0 + 1, inN - 1)];
       out[j] = a + (b - a) * frac;
     }
-    return { signal: { samples: out, sampleRate: ctx.sampleRate, duration: sig.duration } };
+    return { signal: { samples: out, sampleRate: ctx.sampleRate, duration: outN / ctx.sampleRate } };
   },
 };
 

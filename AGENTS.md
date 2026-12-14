@@ -44,7 +44,7 @@ npm run smoke:store # Zustand store smoke tests (npx tsx scripts/store-smoke.ts)
 - There is no test framework; both scripts are hand-rolled assertion suites
   with `check()` + non-zero exit on failure. Plain `node` fails on the
   extensionless imports, so both run through `npx -y tsx`.
-- `scripts/smoke.ts` (205 checks) asserts engine correctness (AM math vs
+- `scripts/smoke.ts` (214 checks) asserts engine correctness (AM math vs
   closed-form reference, cycle detection, partial graphs, FFT/STFT peaks and
   round-trips, domain mismatch) plus persistence (`parseDoc` / `maxIdCounter`,
   settings clamping) and pure history helpers.

@@ -136,10 +136,14 @@ async function main() {
     target: sink.id,
     targetHandle: 'spectrogram',
   });
+  const edgesConnected = s().edges.length;
   check('STFT graph has no errors', Object.keys(s().errors).length === 0, JSON.stringify(s().errors));
   check('waterfall receives a spectrogram', isSpectrogram(s().inputs[sink.id]?.spectrogram));
   s().undo();
-  check('undoing a connection is one step', Object.keys(s().errors).length === 0 && s().canRedo);
+  check(
+    'undoing a connection is one step',
+    s().edges.length === edgesConnected - 1 && Object.keys(s().errors).length === 0 && s().canRedo,
+  );
   check('time to spectrogram hints STFT', converterForDomains('time', 'spectrogram') === 'STFT');
   check(
     'freq to spectrogram hints IFFT then STFT',
