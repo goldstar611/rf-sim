@@ -323,6 +323,144 @@ test('waterfall autoscale capture, wheel zoom, drag pan, pan y and undo per gest
   });
 });
 
+test('waterfall colors stay calibrated to the whole spectrogram across pan and zoom', async ({ page }) => {
+  await page.addInitScript((doc) => localStorage.setItem('web-rf-sim.graph', JSON.stringify(doc)), waterfallDoc);
+  await page.goto('/');
+  await expect(flowNode(page, WF_ID)).toBeVisible();
+
+  const canvas = flowNode(page, WF_ID).locator('canvas.plot-canvas');
+
+  await flowNode(page, WF_ID).getByRole('button', { name: 'autoscale' }).click();
+  await pollDoc(page, (doc) => doc?.nodes.find((n) => n.id === WF_ID)?.data.plot?.auto === false);
+
+  const stripMax = async (frameLo: number, frameHi: number, binLo: number, binHi: number): Promise<number[]> => {
+    return page.evaluate(
+      ([fLo, fHi, kLo, kHi]) => {
+        const canvas = document.querySelector('[data-id="waterfallGraph-3"] canvas.plot-canvas') as HTMLCanvasElement | null;
+        if (!canvas) return null;
+        const raw = localStorage.getItem('web-rf-sim.graph');
+        if (!raw) return null;
+        const doc = JSON.parse(raw) as Doc;
+        const plot = doc.nodes.find((n) => n.id === 'waterfallGraph-3')?.data.plot;
+        const view = plot && plot.auto === false && plot.view ? plot.view : null;
+        const sr = 100000;
+        const fftSize = 256;
+        const hop = 64;
+        const frames = 28;
+        const lastBin = 128;
+        const pw = 542;
+        const ph = 242;
+        const mLeft = 46;
+        const mTop = 12;
+        const start = view ? view.start ?? 0 : 0;
+        const end = view ? view.end ?? 0.01728 : 0.01728;
+        const yMin = view ? view.yMin ?? 0 : 0;
+        const yMax = view ? view.yMax ?? 50000 : 50000;
+        const binW = sr / fftSize;
+        const i0 = Math.min(Math.max(Math.floor((start * sr) / hop), 0), frames - 1);
+        const i1 = Math.min(Math.max(Math.ceil((end * sr) / hop), i0 + 1), frames - 1);
+        const k0 = Math.min(Math.max(Math.floor(yMin / binW), 0), lastBin);
+        const k1 = Math.min(Math.max(Math.ceil(yMax / binW), k0 + 1), lastBin);
+        const cols = Math.min(pw, Math.max(1, i1 - i0 + 1));
+        const rows = Math.min(ph, Math.max(1, k1 - k0 + 1));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return null;
+        const dpr = window.devicePixelRatio || 1;
+        let best: number[] | null = null;
+        let bestSum = -1;
+        for (let f = Math.max(fLo, i0); f <= Math.min(fHi, i1); f++) {
+          const c = Math.min(Math.max(Math.round(((f - i0) / (i1 - i0)) * (cols - 1)), 0), cols - 1);
+          const x = mLeft + (c + 0.5) * (pw / cols);
+          for (let k = Math.max(kLo, k0); k <= Math.min(kHi, k1); k++) {
+            const r = Math.round(((k1 - k) / (k1 - k0)) * (rows - 1));
+            const y = mTop + (r + 0.5) * (ph / rows);
+            const d = ctx.getImageData(Math.round(x * dpr), Math.round(y * dpr), 1, 1).data;
+            const s = d[0] + d[1] + d[2];
+            if (s > bestSum) {
+              bestSum = s;
+              best = [d[0], d[1], d[2]];
+            }
+          }
+        }
+        return best;
+      },
+      [frameLo, frameHi, binLo, binHi],
+    ) as Promise<number[]>;
+  };
+
+  const close = (a: number[] | null, b: number[] | null): boolean =>
+    a !== null && b !== null && a.length === 3 && b.length === 3 && a.every((v, i) => Math.abs(v - b[i]) <= 8);
+  const sum = (c: number[] | null): number => (c ? c[0] + c[1] + c[2] : -1);
+
+  const toneBase = await stripMax(9, 11, 1, 5);
+  const floorBase = await stripMax(9, 11, 90, 110);
+  expect(sum(toneBase)).toBeGreaterThan(150);
+  expect(sum(floorBase)).toBeLessThan(100);
+
+  const box = await canvas.boundingBox();
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  await page.mouse.move(cx, cy);
+  await page.mouse.wheel(0, -120);
+  await pollDoc(page, (doc) => (doc?.nodes.find((n) => n.id === WF_ID)?.data.plot?.view?.start ?? 0) !== 0);
+  const toneZoom = await stripMax(9, 11, 1, 5);
+  const floorZoom = await stripMax(9, 11, 90, 110);
+  expect(close(toneBase, toneZoom)).toBe(true);
+  expect(sum(floorZoom)).toBeLessThan(100);
+
+  await page.mouse.move(cx, box.y + box.height - 21);
+  await page.keyboard.down('Shift');
+  await page.mouse.wheel(0, -120);
+  await page.keyboard.up('Shift');
+  await pollDoc(page, (doc) => {
+    const view = doc?.nodes.find((n) => n.id === WF_ID)?.data.plot?.view;
+    return view?.yMin === 0 && view?.yMax === F_MAX / 1.25;
+  });
+  const toneFzoom = await stripMax(9, 11, 1, 5);
+  const floorFzoom = await stripMax(9, 11, 90, 110);
+  expect(close(toneBase, toneFzoom)).toBe(true);
+  expect(sum(floorFzoom)).toBeLessThan(100);
+
+  const startPan = (await docNode(page, WF_ID))?.data.plot?.view?.start ?? 0;
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx - 150, cy, { steps: 8 });
+  await page.mouse.up();
+  await pollDoc(page, (doc) => (doc?.nodes.find((n) => n.id === WF_ID)?.data.plot?.view?.start ?? 0) > startPan + 0.001);
+  const tonePan = await stripMax(9, 11, 1, 5);
+  const floorPan = await stripMax(9, 11, 90, 110);
+  expect(close(toneBase, tonePan)).toBe(true);
+  expect(sum(floorPan)).toBeLessThan(100);
+  expect(sum(tonePan)).toBeGreaterThan(sum(floorPan));
+
+  await page.mouse.move(cx, box.y + 13);
+  let yMinOut = 0;
+  await page.keyboard.down('Shift');
+  await page.mouse.wheel(0, -120);
+  await page.keyboard.up('Shift');
+  await pollDoc(page, (doc) => {
+    const view = doc?.nodes.find((n) => n.id === WF_ID)?.data.plot?.view;
+    if (typeof view?.yMin !== 'number' || Math.abs((view.yMax ?? 0) - view.yMin - F_MAX / 1.5625) > 1) return false;
+    if (view.yMin <= 2500) return false;
+    yMinOut = view.yMin;
+    return true;
+  });
+  await page.keyboard.down('Shift');
+  await page.mouse.wheel(0, -120);
+  await page.keyboard.up('Shift');
+  await pollDoc(page, (doc) => {
+    const view = doc?.nodes.find((n) => n.id === WF_ID)?.data.plot?.view;
+    return (
+      typeof view?.yMin === 'number' &&
+      view.yMin > yMinOut + 1000 &&
+      Math.abs((view.yMax ?? 0) - view.yMin - F_MAX / 1.953125) < 1
+    );
+  });
+  const floorOut = await stripMax(9, 11, 90, 110);
+  expect(close(floorBase, floorOut)).toBe(true);
+  expect(sum(floorOut)).toBeLessThan(100);
+});
+
 test('knob and node drags commit one step; name and Fs edits coalesce', async ({ page }) => {
   await freshApp(page);
 

@@ -41,7 +41,7 @@ When you finish a session, update both files.
 ## Session: Playwright browser verification
 
 All pending browser-verification items are now covered by `tests/e2e.spec.ts`
-(6 tests, `npm run test:e2e`, ~15 s): STFT→Waterfall wiring via drag-connect
+(7 tests, `npm run test:e2e`, ~15 s): STFT→Waterfall wiring via drag-connect
 (with live `port-valid` ring) and wire tool (`w` + node clicks), waterfall
 canvas pixel check (bright at 1 kHz tone row, dark mid-band), waterfall
 autoscale capture / wheel zoom / drag pan / shift+wheel frequency zoom /
@@ -49,8 +49,10 @@ autoscale capture / wheel zoom / drag pan / shift+wheel frequency zoom /
 hint + no edge), one step per knob/node drag gesture, 400 ms coalesced name
 and Fs edits, Alt+F/E menus + bare `f` Filter menu, add-block chords
 (`u t`, `g w`, `u a`, `u r`), Undo/Redo disabled states, Reset and Import
-undo (including invalid-file toast). All green across repeat runs; lint,
-build, smoke, smoke:store clean.
+undo (including invalid-file toast), and waterfall color stability across
+pan/zoom (whole-spectrogram calibration; verified it fails on the old
+visible-area calibration). All green across repeat runs; lint, build,
+smoke, smoke:store clean.
 
 Hard-won selector/trap knowledge lives in **`PLAYWRIGHT.md`** (new): chorded
 menu items get spaces in their accessible name ("S T FT") → `menuName()`

@@ -56,6 +56,7 @@ function fmtFreq(v: number): string {
 
 export function WaterfallPlot({ spectrogram, width, height, state, onChange }: WaterfallPlotProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const fullMaxRef = useRef<{ spectrogram: Spectrogram; maxDb: number } | null>(null);
   const auto = state?.auto ?? true;
   const view = state?.view ?? null;
   const panY = state?.panY ?? false;
@@ -118,11 +119,13 @@ export function WaterfallPlot({ spectrogram, width, height, state, onChange }: W
     };
 
     let maxDb = -300;
-    for (let c = 0; c < cols; c++) {
-      const frame = colFrame(c);
-      for (let r = 0; r < rows; r++) {
-        maxDb = Math.max(maxDb, dbAt(frame, rowBin(r)));
+    if (fullMaxRef.current && fullMaxRef.current.spectrogram === spectrogram) {
+      maxDb = fullMaxRef.current.maxDb;
+    } else {
+      for (const frame of frames) {
+        for (let k = 0; k <= lastBin; k++) maxDb = Math.max(maxDb, dbAt(frame, k));
       }
+      fullMaxRef.current = { spectrogram, maxDb };
     }
     const floorDb = maxDb - 100;
     const hasEnergy = maxDb > -300;

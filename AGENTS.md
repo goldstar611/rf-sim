@@ -54,10 +54,11 @@ npm run test:e2e    # Playwright browser tests (tests/e2e.spec.ts; auto-starts v
   — run `npx playwright install chromium` after a version bump. Headless
   tests use `chromium_headless_shell`; headed/debug runs use the full
   `chromium` build. Artifacts (trace on failure) land in `test-results/`.
-- `tests/e2e.spec.ts` (6 tests) covers the previously hand-verified browser
+- `tests/e2e.spec.ts` (7 tests) covers the previously hand-verified browser
   behaviors: STFT→Waterfall wiring via drag-connect and wire tool, waterfall
   canvas rendering (pixel check), waterfall autoscale/wheel/drag-pan/pans-y +
-  per-gesture undo, cross-domain rejection toast + red ring, one-step knob/
+  per-gesture undo, waterfall color stability across pan/zoom (whole-
+  spectrogram calibration), cross-domain rejection toast + red ring, one-step knob/
   node drags, coalesced name/Fs edits, Alt+F/E menus, add-block chords,
   undo/redo disabled states, Reset/Import undo. See `PLAYWRIGHT.md` for the
   selector/accessibility traps (chorded menu items get spaces in their
@@ -290,7 +291,10 @@ waterfall displays |bin|/size → A/2). Inputs shorter than
 Invalid `size` falls back to 256, invalid `window` to rectangular, invalid
 `hop` to 1/4.
 `waterfallGraph` renders it as time × frequency × dB (100 dB dynamic window
-relative to the visible peak); its `plot.view` uses `{ start, end }` in
+relative to the peak of the **entire spectrogram**, not the visible window —
+the color scale is view-independent, so panning/zooming never recolors; the
+scan is memoized per spectrogram object so view changes do not rescan); its
+`plot.view` uses `{ start, end }` in
 seconds and `yMin`/`yMax` in Hz. Time axis covers frame starts only (last
 frame's `size`-sample span is not added to the duration).
 
