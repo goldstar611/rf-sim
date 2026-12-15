@@ -6,6 +6,38 @@ invariants, block registry, conventions). This file only records what an
 agent would otherwise have to re-discover by reading every source file.
 When you finish a session, update both files.
 
+## Session: channel impairments (AWGN + phase noise)
+
+- **Two new `channel` blocks** complete the impairments the category was
+  created for: `awgn` (chord `c a`, sigma 0–2 V + seed) and `phaseNoise`
+  (chord `c p`, sigma 0–45° + seed). Toolbar/chords/CSS needed no changes
+  (registry-derived; purple channel accent already existed).
+- **`src/engine/random.ts` (new)**: shared `mulberry32` + Box-Muller
+  `gaussPair`, extracted from `noiseSource` (refactored to import it —
+  noise sequence is bit-identical, same rand() call order). Both channel
+  blocks reuse it, so `awgn` with seed 1 emits exactly the
+  `noiseSource(seed 1)` sequence added sample-wise.
+- **`awgn`**: `y = x + σ·g[n]`, σ per sample in volts; sigma 0 → exact
+  passthrough (no PRNG work); deterministic per seed; output follows input
+  length/rate/duration. Preview-grade: per-sample σ (SNR depends on signal
+  power), no dB/SNR param yet.
+- **`phaseNoise`**: Wiener random walk `φ[n] = φ[n−1] + σ·g[n]`
+  (φ[0] = 0 — first sample always untouched), applied by rotating the
+  analytic signal: fixed 63-tap Hann-windowed Hilbert transformer (same
+  windowed-sinc 'same'-convolution pattern as `lowpassFilter`), output is
+  `Re{z·e^{jφ}}` with the mean excluded from rotation (pure DC passes
+  exactly). **Reflect padding** at the convolution edges (not zero-padding
+  like lowpass): zero padding breaks the kernel's antisymmetry at the
+  boundaries → nonzero `H(x)` at the edges → a drifting walk visibly
+  wobbles constant inputs there (measured 0.39 V dip on a 0.5 V DC line at
+  sample 0/1999 with σ=10°). Reflect padding makes DC exact end to end.
+  Preview-grade: walk drifts unboundedly (variance ∝ time), accuracy
+  degrades near DC/Nyquist where the 63-tap Hilbert estimate is weak.
+- Smoke +19 checks (266 total): deterministic/seed-difference, sigma-0
+  exact passthrough, missing-input `{}`, noise mean/stddev ≈ σ, first
+  sample untouched, 1° tone peak/rms preservation, pure DC exactness,
+  20° perturbation, bounded real output. Lint/build/smoke:store clean.
+
 ## Session: Playwright browser verification
 
 All pending browser-verification items are now covered by `tests/e2e.spec.ts`

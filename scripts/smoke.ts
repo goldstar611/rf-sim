@@ -1592,6 +1592,98 @@ if (sigA) {
 check('AWGN sample mean ~0 (sigma 0.3)', Math.abs(noiseMean) < 0.05, `mean=${noiseMean.toFixed(4)}`);
 check('AWGN sample stddev ~0.3 (sigma 0.3)', Math.abs(noiseStd - 0.3) < 0.05, `std=${noiseStd.toFixed(4)}`);
 
+console.log('AWGN channel block:');
+check('awgn registered', getBlock('awgn') !== undefined);
+const awgnDef = getBlock('awgn')!;
+const awgnParams = (sigma: number, seed: number) => ({ ...defaultParams('awgn'), sigma, seed });
+const awgnIn: Signal = { samples: new Float32Array(2000), sampleRate: ctx.sampleRate, duration: 0.02 };
+for (let i = 0; i < awgnIn.samples.length; i++) {
+  awgnIn.samples[i] = Math.sin(2 * Math.PI * 1000 * (i / ctx.sampleRate));
+}
+const awgnOut = awgnDef.process({ in: awgnIn }, awgnParams(0.3, 1), ctx).signal;
+const awgnSig = awgnOut && !isSpectrum(awgnOut) ? awgnOut.samples : undefined;
+check('AWGN channel output length/rate follow input', awgnSig?.length === 2000 && awgnOut?.sampleRate === ctx.sampleRate && awgnOut?.duration === 0.02);
+check('AWGN channel missing input returns {}', Object.keys(awgnDef.process({}, awgnParams(0.3, 1), ctx)).length === 0);
+check('AWGN channel deterministic for identical params', (() => {
+  const b = awgnDef.process({ in: awgnIn }, awgnParams(0.3, 1), ctx).signal;
+  if (!awgnSig || !b) return false;
+  for (let i = 0; i < awgnSig.length; i++) if (awgnSig[i] !== b.samples[i]) return false;
+  return true;
+})());
+check('AWGN channel different seeds differ', (() => {
+  const c = awgnDef.process({ in: awgnIn }, awgnParams(0.3, 2), ctx).signal;
+  if (!awgnSig || !c) return false;
+  for (let i = 0; i < awgnSig.length; i++) if (awgnSig[i] !== c.samples[i]) return true;
+  return false;
+})());
+const awgnZero = awgnDef.process({ in: awgnIn }, awgnParams(0, 1), ctx).signal;
+let awgnZeroOk = awgnZero?.samples.length === 2000;
+if (awgnZero) {
+  for (let i = 0; i < awgnZero.samples.length; i++) if (awgnZero.samples[i] !== awgnIn.samples[i]) awgnZeroOk = false;
+}
+check('AWGN channel sigma 0 is exact passthrough', awgnZeroOk === true);
+let awgnErrMean = 0;
+let awgnErrStd = 0;
+if (awgnSig) {
+  for (let i = 0; i < awgnSig.length; i++) awgnErrMean += awgnSig[i] - awgnIn.samples[i];
+  awgnErrMean /= awgnSig.length;
+  for (let i = 0; i < awgnSig.length; i++) awgnErrStd += (awgnSig[i] - awgnIn.samples[i] - awgnErrMean) ** 2;
+  awgnErrStd = Math.sqrt(awgnErrStd / awgnSig.length);
+}
+check('AWGN channel noise mean ~0 (sigma 0.3)', Math.abs(awgnErrMean) < 0.05, `mean=${awgnErrMean.toFixed(4)}`);
+check('AWGN channel noise stddev ~sigma (0.3)', Math.abs(awgnErrStd - 0.3) < 0.05, `std=${awgnErrStd.toFixed(4)}`);
+
+console.log('phase noise block:');
+check('phaseNoise registered', getBlock('phaseNoise') !== undefined);
+const pnDef = getBlock('phaseNoise')!;
+const pnParams = (sigma: number, seed: number) => ({ ...defaultParams('phaseNoise'), sigma, seed });
+const pnOut = pnDef.process({ in: awgnIn }, pnParams(0, 1), ctx).signal;
+let pnZeroOk = pnOut?.samples.length === 2000;
+if (pnOut) {
+  for (let i = 0; i < pnOut.samples.length; i++) if (pnOut.samples[i] !== awgnIn.samples[i]) pnZeroOk = false;
+}
+check('phase noise sigma 0 is exact passthrough', pnZeroOk === true);
+check('phase noise missing input returns {}', Object.keys(pnDef.process({}, pnParams(1, 1), ctx)).length === 0);
+const pnSmall = pnDef.process({ in: awgnIn }, pnParams(1, 1), ctx).signal;
+const pnSmall2 = pnDef.process({ in: awgnIn }, pnParams(1, 1), ctx).signal;
+check('phase noise deterministic for identical params', (() => {
+  if (!pnSmall || !pnSmall2) return false;
+  for (let i = 0; i < pnSmall.samples.length; i++) if (pnSmall.samples[i] !== pnSmall2.samples[i]) return false;
+  return true;
+})());
+check('phase noise different seeds differ', (() => {
+  const c = pnDef.process({ in: awgnIn }, pnParams(1, 2), ctx).signal;
+  if (!pnSmall || !c) return false;
+  for (let i = 0; i < pnSmall.samples.length; i++) if (pnSmall.samples[i] !== c.samples[i]) return true;
+  return false;
+})());
+check('phase noise first sample untouched (phi 0)', pnSmall?.samples[0] === awgnIn.samples[0]);
+let pnPeak = 0;
+let pnRms = 0;
+if (pnSmall) {
+  for (let i = 0; i < pnSmall.samples.length; i++) {
+    pnPeak = Math.max(pnPeak, Math.abs(pnSmall.samples[i]));
+    pnRms += pnSmall.samples[i] ** 2;
+  }
+  pnRms = Math.sqrt(pnRms / pnSmall.samples.length);
+}
+check('phase noise 1deg keeps tone peak ~1', Math.abs(pnPeak - 1) < 0.05, `peak=${pnPeak.toFixed(4)}`);
+check('phase noise 1deg keeps tone rms ~0.707', Math.abs(pnRms - Math.SQRT1_2) < 0.05, `rms=${pnRms.toFixed(4)}`);
+const dcIn: Signal = { samples: new Float32Array(2000).fill(0.5), sampleRate: ctx.sampleRate, duration: 0.02 };
+const dcOut = pnDef.process({ in: dcIn }, pnParams(10, 1), ctx).signal;
+let dcOk = dcOut?.samples.length === 2000;
+if (dcOut) {
+  for (let i = 0; i < dcOut.samples.length; i++) if (Math.abs(dcOut.samples[i] - 0.5) > 1e-6) dcOk = false;
+}
+check('phase noise preserves pure DC exactly', dcOk === true);
+const pnBig = pnDef.process({ in: awgnIn }, pnParams(20, 1), ctx).signal;
+let pnBigDiff = 0;
+if (pnBig) {
+  for (let i = 0; i < pnBig.samples.length; i++) pnBigDiff = Math.max(pnBigDiff, Math.abs(pnBig.samples[i] - awgnIn.samples[i]));
+}
+check('phase noise 20deg visibly perturbs the tone', pnBigDiff > 0.3, `maxDiff=${pnBigDiff.toFixed(4)}`);
+check('phase noise output stays real/bounded (peak <= ~1.05)', pnBig ? Math.max(...pnBig.samples) < 1.06 : false);
+
 const noiseNodes: EngineNode[] = [
   { id: 'tone', type: 'sineSource', params: defaultParams('sineSource') },
   { id: 'noise', type: 'noiseSource', params: defaultParams('noiseSource') },

@@ -71,7 +71,7 @@ npm run test:e2e    # Playwright browser tests (tests/e2e.spec.ts; auto-starts v
 - There is no test framework; both scripts are hand-rolled assertion suites
   with `check()` + non-zero exit on failure. Plain `node` fails on the
   extensionless imports, so both run through `npx -y tsx`.
-- `scripts/smoke.ts` (247 checks) asserts engine correctness (AM math vs
+- `scripts/smoke.ts` (266 checks) asserts engine correctness (AM math vs
   closed-form reference, cycle detection, partial graphs, FFT/STFT peaks and
   round-trips, domain mismatch, FFT vs naive-DFT reference, evaluate
   robustness: edge handling, exception containment, last-wins, determinism)
@@ -100,6 +100,7 @@ src/engine/        pure DSP core (no React, no DOM)
   blocks/          block implementations, self-register on import
     sineSource.ts, amModulator.ts, resampler.ts, timeGraph.ts,
     fft.ts, ifft.ts, freqGraph.ts
+  random.ts        shared mulberry32 PRNG + Box-Muller gauss pair (noiseSource, awgn, phaseNoise)
     index.ts       imports all blocks (side-effectful; must be imported before defaultParams/evaluate)
 src/state/store.ts Zustand store: bridges React Flow <-> engine, owns settings, eval results & undo/redo
 src/state/history.ts pure undo/redo stack (PersistedDoc snapshots, cap, gesture-free)
@@ -191,6 +192,8 @@ message product; μ=1, normalize off gives the unity product
 | `gain`        | Gain         | `utility`  | in (time)          | signal  | gainDb (knob −60…+60 dB, step 0.5) — linear factor 10^(dB/20)     |
 | `lowpassFilter` | Lowpass Filter | `filter` | in (time)        | signal  | cutoff (knob 50–25000 Hz, log, default 4000), taps (knob 7–127 odd, default 31), window (select rectangular/hann/blackmanHarris, default hann) |
 | `delay`       | Delay         | `channel`  | in (time)          | signal  | delay (knob 0–50 ms, step 0.1, default 1) — D = round(ms/1000·Fs) sample delay |
+| `awgn`        | AWGN Channel  | `channel`  | in (time)          | signal  | sigma (knob 0–2 V, step 0.01, default 0.3), seed (number, integer step 1, default 1) |
+| `phaseNoise`  | Phase Noise   | `channel`  | in (time)          | signal  | sigma (knob 0–45°, step 0.5, default 1), seed (number, integer step 1, default 1) |
 
 `squareSource` duty uses the `frac < duty` convention: duty 0 outputs all
 −amp, duty 100 all +amp — the DC level inverts between the extremes.
@@ -214,6 +217,30 @@ windows/taps, and the −3 dB point sits near 0.9·`fc` (standard windowed-sinc
 property). `cutoff ≥ Nyquist` short-circuits to a passthrough copy. `taps` is
 forced odd within 7–127 (even rounds up); unknown `window` values fall back
 to rectangular (same pattern as `fft`).
+
+`awgn` adds per-sample white Gaussian noise `y = x + σ·g[n]` to its input
+(Box-Muller over a seeded mulberry32 — the same PRNG/pairing as
+`noiseSource`, so an AWGN channel with seed 1 emits exactly the
+`noiseSource(seed 1)` sequence added sample-wise). σ is the noise standard
+deviation per sample in volts; sigma 0 short-circuits to an exact
+passthrough copy (no PRNG work). Deterministic per seed; output length/
+rate/duration follow the input. Preview-grade: per-sample σ, so SNR depends
+on the signal power (no dB/SNR param yet).
+
+`phaseNoise` applies a Wiener (random-walk) phase process,
+`φ[n] = φ[n−1] + σ·g[n]` with σ from the knob in degrees (converted to
+radians) and `φ[0] = 0` — the first sample is always untouched. It rotates
+the analytic signal of the input: a fixed 63-tap Hann-windowed discrete
+Hilbert transformer (same centered 'same'-convolution pattern as
+`lowpassFilter`, but with **reflect padding** at the buffer edges so DC and
+periodic-ish signals do not wobble at the boundaries) builds the imaginary
+part, the signal mean is excluded from rotation and added back (pure DC
+passes through exactly), and the output is the real part of
+`z[n]·e^{jφ[n]}`. sigma 0 or inputs shorter than 2 samples short-circuit to
+an exact passthrough copy. Preview-grade: the walk drifts unboundedly over
+long windows (variance grows ∝ time), and accuracy degrades near DC/Nyquist
+where the 63-tap Hilbert estimate is weak (non-tone signals wobble
+slightly).
 
 `delay` is a delay line over the finite eval buffer: `out[n] = in[n − D]`
 with `D = round(delay/1000·Fs)`; samples before `D` are zero (signal hasn't
@@ -339,7 +366,8 @@ letter badge fallback when the letter isn't in the label. Current chords:
 `u m` multiply, `u g` gain,
 `f l` lowpass filter (first `filter`-category block; category accent red),
 `n a` noise (first `noise`-category block; category accent green),
-`c d` delay (first `channel`-category block; category accent purple).
+`c d` delay, `c a` AWGN, `c p` phase noise (`channel` category; accent
+purple).
 
 FM convention: the block **regenerates** the carrier from the input signal —
 it estimates tone frequency (zero-crossing count over the window, including
@@ -374,9 +402,9 @@ letters: noise `n p` pink / `n b` brown (AWGN `n a` shipped); digital
 modulation as **separate blocks** (user decision) — `m p` PSK, `m q` QAM,
 `m f` FSK,
 `m o` OFDM (analog FM would take `m m`); filters `f l` lowpass / `f h`
-highpass / `f b` bandpass / `f n` notch / `f r` FIR; channel `c a` AWGN /
-`c r` Rayleigh / `c i` Rician / `c m` multipath / `c f` CFO / `c p` phase
-noise / `c q` IQ imbalance / `c d` delay (shipped) / `c x` nonlinearity; sync
+highpass / `f b` bandpass / `f n` notch / `f r` FIR; channel `c r` Rayleigh / `c i` Rician / `c m` multipath / `c f` CFO /
+`c q` IQ imbalance / `c x` nonlinearity (`c d` delay / `c a` AWGN / `c p`
+phase noise shipped); sync
 `y c` carrier recovery / `y t` timing recovery / `y a` AGC / `y e`
 equalizer; graph `g c` constellation / `g e` eye diagram / `g m` meter
 (`g w` waterfall shipped); utility `u m` multiply / `u g` gain. Note:

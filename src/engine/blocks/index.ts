@@ -8,6 +8,8 @@ import './add';
 import './gain';
 import './lowpassFilter';
 import './delay';
+import './awgn';
+import './phaseNoise';
 import './multiply';
 import './timeGraph';
 import './fft';
