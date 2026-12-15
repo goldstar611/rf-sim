@@ -22,20 +22,29 @@ const awgn: BlockDef = {
   ): Record<string, EdgeSignal | undefined> {
     const input = inputs.in;
     if (!input || !isSignal(input)) return {};
-    const n = input.samples.length;
+    const floats = input.samples.length;
+    const n = floats >> 1;
     const sigma = Math.max(0, num(params, 'sigma', 0.3));
     if (sigma === 0) {
-      return { signal: { samples: new Float32Array(input.samples), sampleRate: input.sampleRate, duration: n / input.sampleRate } };
+      return { signal: { samples: new Float32Array(input.samples), sampleRate: input.sampleRate, duration: n / input.sampleRate, complex: input.complex } };
     }
     const seed = Math.round(num(params, 'seed', 1));
     const rand = mulberry32(seed);
-    const samples = new Float32Array(n);
-    for (let i = 0; i < n; i += 2) {
-      const [g0, g1] = gaussPair(rand);
-      samples[i] = input.samples[i] + sigma * g0;
-      if (i + 1 < n) samples[i + 1] = input.samples[i + 1] + sigma * g1;
+    const samples = new Float32Array(floats);
+    if (input.complex === true) {
+      for (let i = 0; i < n; i++) {
+        const [g0, g1] = gaussPair(rand);
+        samples[i * 2] = input.samples[i * 2] + sigma * g0;
+        samples[i * 2 + 1] = input.samples[i * 2 + 1] + sigma * g1;
+      }
+    } else {
+      for (let p = 0; p < Math.ceil(n / 2); p++) {
+        const [g0, g1] = gaussPair(rand);
+        samples[p * 4] = input.samples[p * 4] + sigma * g0;
+        if (p * 4 + 2 < floats) samples[p * 4 + 2] = input.samples[p * 4 + 2] + sigma * g1;
+      }
     }
-    return { signal: { samples, sampleRate: input.sampleRate, duration: n / input.sampleRate } };
+    return { signal: { samples, sampleRate: input.sampleRate, duration: n / input.sampleRate, complex: input.complex } };
   },
 };
 

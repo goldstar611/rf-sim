@@ -26,7 +26,14 @@ const add: BlockDef = {
     for (let i = 0; i < n; i++) {
       samples[i] = a.samples[i] + b.samples[i];
     }
-    return { signal: { samples, sampleRate: a.sampleRate, duration: n / a.sampleRate } };
+    return {
+      signal: {
+        samples,
+        sampleRate: a.sampleRate,
+        duration: (n >> 1) / a.sampleRate,
+        complex: a.complex === true || b.complex === true ? true : undefined,
+      },
+    };
   },
 };
 

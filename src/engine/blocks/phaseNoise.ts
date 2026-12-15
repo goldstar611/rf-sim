@@ -3,22 +3,7 @@ import type { BlockDef, EdgeSignal, EngineContext, ParamValue } from '../types';
 import { isSignal } from '../types';
 import { num } from '../params';
 import { gaussPair, mulberry32 } from '../random';
-
-const TAPS = 63;
-const HALF = (TAPS - 1) / 2;
-
-function hilbertKernel(): Float64Array {
-  const h = new Float64Array(TAPS);
-  for (let k = 0; k < TAPS; k++) {
-    const t = k - HALF;
-    if (t !== 0) {
-      h[k] = ((1 - Math.cos(Math.PI * t)) / (Math.PI * t)) * (0.5 - 0.5 * Math.cos((2 * Math.PI * k) / (TAPS - 1)));
-    }
-  }
-  return h;
-}
-
-const KERNEL = hilbertKernel();
+import { hilbertTransform } from '../hilbert';
 
 const phaseNoise: BlockDef = {
   type: 'phaseNoise',
@@ -38,35 +23,50 @@ const phaseNoise: BlockDef = {
   ): Record<string, EdgeSignal | undefined> {
     const input = inputs.in;
     if (!input || !isSignal(input)) return {};
-    const n = input.samples.length;
+    const floats = input.samples.length;
+    const n = floats >> 1;
     const sigmaDeg = Math.max(0, num(params, 'sigma', 1));
     if (sigmaDeg === 0 || n < 2) {
-      return { signal: { samples: new Float32Array(input.samples), sampleRate: input.sampleRate, duration: n / input.sampleRate } };
+      return { signal: { samples: new Float32Array(input.samples), sampleRate: input.sampleRate, duration: n / input.sampleRate, complex: input.complex } };
     }
     const seed = Math.round(num(params, 'seed', 1));
     const rand = mulberry32(seed);
     const sigma = (sigmaDeg * Math.PI) / 180;
-    const x = input.samples;
-    let mean = 0;
-    for (let i = 0; i < n; i++) mean += x[i];
-    mean /= n;
-    const hx = new Float64Array(n);
-    for (let i = 0; i < n; i++) {
-      let acc = 0;
-      for (let k = 0; k < TAPS; k++) {
-        let j = i + k - HALF;
-        if (j < 0) j = -j;
-        if (j >= n) j = 2 * (n - 1) - j;
-        acc += KERNEL[k] * x[j];
+    const samples = new Float32Array(floats);
+    if (input.complex === true) {
+      let meanR = 0;
+      let meanI = 0;
+      for (let i = 0; i < n; i++) {
+        meanR += input.samples[i * 2];
+        meanI += input.samples[i * 2 + 1];
       }
-      hx[i] = acc;
+      meanR /= n;
+      meanI /= n;
+      let phi = 0;
+      for (let i = 0; i < n; i++) {
+        if (i > 0) phi += sigma * gaussPair(rand)[0];
+        const c = Math.cos(phi);
+        const sn = Math.sin(phi);
+        const zr = input.samples[i * 2] - meanR;
+        const zi = input.samples[i * 2 + 1] - meanI;
+        samples[i * 2] = zr * c - zi * sn + meanR;
+        samples[i * 2 + 1] = zr * sn + zi * c + meanI;
+      }
+      return { signal: { samples, sampleRate: input.sampleRate, duration: n / input.sampleRate, complex: true } };
     }
-    const samples = new Float32Array(n);
+    const x = new Float32Array(n);
+    let mean = 0;
+    for (let i = 0; i < n; i++) {
+      x[i] = input.samples[i * 2];
+      mean += x[i];
+    }
+    mean /= n;
+    const hx = hilbertTransform(x, n);
     let phi = 0;
     for (let i = 0; i < n; i++) {
       if (i > 0) phi += sigma * gaussPair(rand)[0];
       const xr = x[i] - mean;
-      samples[i] = xr * Math.cos(phi) - hx[i] * Math.sin(phi) + mean;
+      samples[i * 2] = xr * Math.cos(phi) - hx[i] * Math.sin(phi) + mean;
     }
     return { signal: { samples, sampleRate: input.sampleRate, duration: n / input.sampleRate } };
   },

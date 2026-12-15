@@ -22,13 +22,13 @@ const noiseSource: BlockDef = {
     const sigma = Math.max(0, num(params, 'sigma', 0.3));
     const seed = Math.round(num(params, 'seed', 1));
     const n = Math.max(1, Math.round(ctx.sampleRate * ctx.duration));
-    const samples = new Float32Array(n);
+    const samples = new Float32Array(n * 2);
     if (sigma > 0) {
       const rand = mulberry32(seed);
-      for (let i = 0; i < n; i += 2) {
+      for (let p = 0; p < Math.ceil(n / 2); p++) {
         const [g0, g1] = gaussPair(rand);
-        samples[i] = sigma * g0;
-        if (i + 1 < n) samples[i + 1] = sigma * g1;
+        samples[p * 4] = sigma * g0;
+        if (p * 4 + 2 < n * 2) samples[p * 4 + 2] = sigma * g1;
       }
     }
     return { signal: { samples, sampleRate: ctx.sampleRate, duration: n / ctx.sampleRate } };

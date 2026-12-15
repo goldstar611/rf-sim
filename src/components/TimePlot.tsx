@@ -12,6 +12,8 @@ interface TimePlotProps {
 }
 
 const MARGIN = { left: 46, right: 12, top: 12, bottom: 26 };
+const IMAG_COLOR = '#e561e5';
+const IMAG_EPS = 1e-6;
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.min(Math.max(v, lo), hi);
@@ -33,16 +35,19 @@ function fmtTick(v: number): string {
 
 function yRangeOf(signal: Signal, x0: number, x1: number): { yMin: number; yMax: number } {
   const sr = signal.sampleRate;
-  const n = signal.samples.length;
+  const n = signal.samples.length >> 1;
   const i0 = Math.max(0, Math.floor(x0 * sr));
   const i1 = Math.min(n - 1, Math.ceil(x1 * sr));
   let yMin = Infinity;
   let yMax = -Infinity;
   const statStride = Math.max(1, Math.floor((i1 - i0) / 2000));
   for (let i = i0; i <= i1; i += statStride) {
-    const v = signal.samples[i];
-    if (v < yMin) yMin = v;
-    if (v > yMax) yMax = v;
+    const vr = signal.samples[i * 2];
+    const vi = signal.samples[i * 2 + 1];
+    if (vr < yMin) yMin = vr;
+    if (vr > yMax) yMax = vr;
+    if (vi < yMin) yMin = vi;
+    if (vi > yMax) yMax = vi;
   }
   if (!Number.isFinite(yMin) || !Number.isFinite(yMax)) {
     yMin = -1;
@@ -105,7 +110,7 @@ export function TimePlot({ signal, width, height, state, onChange }: TimePlotPro
     const x0 = cv.start;
     const x1 = cv.end;
 
-    const n = signal.samples.length;
+    const n = signal.samples.length >> 1;
     const i0 = Math.max(0, Math.floor(x0 * sr));
     const i1 = Math.min(n - 1, Math.ceil(x1 * sr));
 
@@ -172,14 +177,18 @@ export function TimePlot({ signal, width, height, state, onChange }: TimePlotPro
     ctx.beginPath();
     ctx.rect(MARGIN.left, MARGIN.top, pw, ph);
     ctx.clip();
-    ctx.strokeStyle = '#38d6ee';
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
     const drawStride = Math.max(1, Math.floor((i1 - i0) / (pw * 2)));
+    let hasImag = false;
+    for (let i = i0; i <= i1 && !hasImag; i += drawStride) {
+      if (Math.abs(signal.samples[i * 2 + 1]) > IMAG_EPS) hasImag = true;
+    }
+    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = '#38d6ee';
+    ctx.beginPath();
     let started = false;
     for (let i = i0; i <= i1; i += drawStride) {
       const x = tx(i);
-      const y = ty(signal.samples[i]);
+      const y = ty(signal.samples[i * 2]);
       if (!started) {
         ctx.moveTo(x, y);
         started = true;
@@ -188,10 +197,51 @@ export function TimePlot({ signal, width, height, state, onChange }: TimePlotPro
       }
     }
     if (started && i1 > i0 + drawStride) {
-      ctx.lineTo(tx(i1), ty(signal.samples[i1]));
+      ctx.lineTo(tx(i1), ty(signal.samples[i1 * 2]));
     }
     ctx.stroke();
+    if (hasImag) {
+      ctx.strokeStyle = IMAG_COLOR;
+      ctx.beginPath();
+      let imStarted = false;
+      for (let i = i0; i <= i1; i += drawStride) {
+        const x = tx(i);
+        const y = ty(signal.samples[i * 2 + 1]);
+        if (!imStarted) {
+          ctx.moveTo(x, y);
+          imStarted = true;
+        } else {
+          ctx.lineTo(x, y);
+        }
+      }
+      if (imStarted && i1 > i0 + drawStride) {
+        ctx.lineTo(tx(i1), ty(signal.samples[i1 * 2 + 1]));
+      }
+      ctx.stroke();
+    }
     ctx.restore();
+
+    if (hasImag) {
+      const legX = MARGIN.left + pw - 40;
+      const legY = MARGIN.top + 10;
+      ctx.lineWidth = 2;
+      ctx.font = '10px system-ui, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.strokeStyle = '#38d6ee';
+      ctx.beginPath();
+      ctx.moveTo(legX, legY);
+      ctx.lineTo(legX + 12, legY);
+      ctx.stroke();
+      ctx.fillStyle = '#8494ad';
+      ctx.fillText('I', legX + 16, legY);
+      ctx.strokeStyle = IMAG_COLOR;
+      ctx.beginPath();
+      ctx.moveTo(legX, legY + 11);
+      ctx.lineTo(legX + 12, legY + 11);
+      ctx.stroke();
+      ctx.fillText('Q', legX + 16, legY + 11);
+    }
 
     ctx.strokeStyle = '#2a3448';
     ctx.lineWidth = 1;

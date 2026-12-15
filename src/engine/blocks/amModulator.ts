@@ -34,8 +34,8 @@ const amModulator: BlockDef = {
     let norm = 1;
     if (normalize) {
       let peak = 0;
-      for (let i = 0; i < n; i++) {
-        const a = Math.abs(message.samples[i]);
+      for (let i = 0; i < n; i += 2) {
+        const a = Math.hypot(message.samples[i], message.samples[i + 1]);
         if (a > peak) peak = a;
       }
       norm = peak > 0 ? peak : 1;
@@ -43,15 +43,28 @@ const amModulator: BlockDef = {
 
     const samples = new Float32Array(n);
     if (suppressed) {
-      for (let i = 0; i < n; i++) {
-        samples[i] = carrier.samples[i] * ((mu * message.samples[i]) / norm);
+      for (let i = 0; i < n; i += 2) {
+        const mr = (mu * message.samples[i]) / norm;
+        const mi = (mu * message.samples[i + 1]) / norm;
+        samples[i] = carrier.samples[i] * mr - carrier.samples[i + 1] * mi;
+        samples[i + 1] = carrier.samples[i] * mi + carrier.samples[i + 1] * mr;
       }
     } else {
-      for (let i = 0; i < n; i++) {
-        samples[i] = carrier.samples[i] * (1 + (mu * message.samples[i]) / norm);
+      for (let i = 0; i < n; i += 2) {
+        const sr = 1 + (mu * message.samples[i]) / norm;
+        const si = (mu * message.samples[i + 1]) / norm;
+        samples[i] = carrier.samples[i] * sr - carrier.samples[i + 1] * si;
+        samples[i + 1] = carrier.samples[i] * si + carrier.samples[i + 1] * sr;
       }
     }
-    return { signal: { samples, sampleRate: carrier.sampleRate, duration: n / carrier.sampleRate } };
+    return {
+      signal: {
+        samples,
+        sampleRate: carrier.sampleRate,
+        duration: (n >> 1) / carrier.sampleRate,
+        complex: carrier.complex === true || message.complex === true ? true : undefined,
+      },
+    };
   },
 };
 

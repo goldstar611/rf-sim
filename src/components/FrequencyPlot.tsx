@@ -32,10 +32,18 @@ function fmtFreq(v: number): string {
   return v.toFixed(0);
 }
 
+function freqExtent(spectrum: Spectrum): number {
+  return spectrum.complex === true ? spectrum.sampleRate : spectrum.sampleRate / 2;
+}
+
+function lastBinOf(spectrum: Spectrum): number {
+  return spectrum.complex === true ? spectrum.fftSize - 1 : spectrum.fftSize >> 1;
+}
+
 function dbRangeOf(spectrum: Spectrum, f0: number, f1: number): { yMin: number; yMax: number } {
   const n = spectrum.fftSize;
   const sr = spectrum.sampleRate;
-  const lastBin = n >> 1;
+  const lastBin = lastBinOf(spectrum);
   const binWidth = sr / n;
   const k0 = Math.max(0, Math.floor(f0 / binWidth));
   const k1 = Math.min(lastBin, Math.ceil(f1 / binWidth));
@@ -84,7 +92,7 @@ export function FrequencyPlot({ spectrum, width, height, state, onChange }: Freq
 
   const pw = width - MARGIN.left - MARGIN.right;
   const ph = height - MARGIN.top - MARGIN.bottom;
-  const nyquist = spectrum ? spectrum.sampleRate / 2 : 0;
+  const nyquist = spectrum ? freqExtent(spectrum) : 0;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -112,9 +120,9 @@ export function FrequencyPlot({ spectrum, width, height, state, onChange }: Freq
 
     const n = spectrum.fftSize;
     const sr = spectrum.sampleRate;
-    const lastBin = n >> 1;
+    const lastBin = lastBinOf(spectrum);
     const binWidth = sr / n;
-    const nyq = sr / 2;
+    const nyq = freqExtent(spectrum);
 
     const cv = clampedView(auto ? null : view, nyq);
     const f0 = cv.start;
@@ -206,7 +214,7 @@ export function FrequencyPlot({ spectrum, width, height, state, onChange }: Freq
       e.preventDefault();
       if (auto || !spectrum) return;
       const rect = canvas.getBoundingClientRect();
-      const nyq = spectrum.sampleRate / 2;
+      const nyq = freqExtent(spectrum);
       const cur = clampedView(view, nyq);
       if (e.shiftKey) {
         const dy = e.deltaY !== 0 ? e.deltaY : e.deltaX;
@@ -293,7 +301,7 @@ export function FrequencyPlot({ spectrum, width, height, state, onChange }: Freq
           className={`autoscale-btn nodrag ${auto ? 'on' : ''}`}
           onClick={() => {
             if (auto && spectrum && spectrum.bins.length > 0) {
-              const cur = clampedView(view, spectrum.sampleRate / 2);
+              const cur = clampedView(view, freqExtent(spectrum));
               const { yMin, yMax } = dbRangeOf(spectrum, cur.start, cur.end);
               onChange({ auto: false, view: { start: cur.start, end: cur.end, yMin, yMax } });
             } else {

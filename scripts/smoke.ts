@@ -1,8 +1,9 @@
 import { evaluate } from '../src/engine/evaluate';
 import { fftInPlace } from '../src/engine/fft';
+import { gaussPair, mulberry32 } from '../src/engine/random';
 import { defaultParams, getBlock, registerBlock } from '../src/engine/registry';
 import '../src/engine/blocks';
-import { isSpectrogram, isSpectrum } from '../src/engine/types';
+import { isSpectrogram, isSpectrum, signalSampleCount } from '../src/engine/types';
 import { normalizedWindowSamples } from '../src/engine/windows';
 import type { BlockDef, EngineEdge, EngineNode, EngineContext, Signal } from '../src/engine/types';
 import { createHistory, HISTORY_LIMIT, pushHistory, redoHistory, undoHistory } from '../src/state/history';
@@ -31,8 +32,8 @@ const doubleRate: BlockDef = {
   params: [],
   process: (_inputs, _params, c: EngineContext) => {
     const n = Math.round(c.sampleRate * c.duration);
-    const samples = new Float32Array(n);
-    for (let i = 0; i < n; i++) samples[i] = i / Math.max(1, n - 1);
+    const samples = new Float32Array(n * 2);
+    for (let i = 0; i < n; i++) samples[i * 2] = i / Math.max(1, n - 1);
     return { signal: { samples, sampleRate: c.sampleRate * 2, duration: c.duration } };
   },
 };
@@ -48,8 +49,8 @@ const halfRate: BlockDef = {
   process: (_inputs, _params, c: EngineContext) => {
     const rate = c.sampleRate / 2;
     const n = Math.round(rate * c.duration);
-    const samples = new Float32Array(n);
-    for (let i = 0; i < n; i++) samples[i] = i / Math.max(1, n - 1);
+    const samples = new Float32Array(n * 2);
+    for (let i = 0; i < n; i++) samples[i * 2] = i / Math.max(1, n - 1);
     return { signal: { samples, sampleRate: rate, duration: n / rate } };
   },
 };
@@ -63,7 +64,7 @@ const markA: BlockDef = {
   outputs: [{ key: 'signal', label: 'signal', domain: 'time' }],
   params: [],
   process: (_inputs, _params, c: EngineContext) => ({
-    signal: { samples: new Float32Array([11]), sampleRate: c.sampleRate, duration: 1 / c.sampleRate },
+    signal: { samples: new Float32Array([11, 0]), sampleRate: c.sampleRate, duration: 1 / c.sampleRate },
   }),
 };
 registerBlock(markA);
@@ -76,7 +77,7 @@ const markB: BlockDef = {
   outputs: [{ key: 'signal', label: 'signal', domain: 'time' }],
   params: [],
   process: (_inputs, _params, c: EngineContext) => ({
-    signal: { samples: new Float32Array([22]), sampleRate: c.sampleRate, duration: 1 / c.sampleRate },
+    signal: { samples: new Float32Array([22, 0]), sampleRate: c.sampleRate, duration: 1 / c.sampleRate },
   }),
 };
 registerBlock(markB);
@@ -90,9 +91,11 @@ const srcAt: BlockDef = {
   params: [],
   process: (_inputs, params, _c: EngineContext) => {
     const rate = Number(params.rate);
+    const samples = new Float32Array(8);
+    for (let i = 0; i < 4; i++) samples[i * 2] = 1;
     return {
       signal: {
-        samples: new Float32Array(4).fill(1),
+        samples,
         sampleRate: rate,
         duration: 4 / rate,
       },
@@ -118,7 +121,7 @@ const bin: BlockDef = {
     const n = Math.min(a.samples.length, b.samples.length);
     const out = new Float32Array(n);
     for (let i = 0; i < n; i++) out[i] = a.samples[i] + b.samples[i];
-    return { out: { samples: out, sampleRate: a.sampleRate, duration: n / a.sampleRate } };
+    return { out: { samples: out, sampleRate: a.sampleRate, duration: (n >> 1) / a.sampleRate } };
   },
 };
 registerBlock(bin);
@@ -185,27 +188,30 @@ console.log('evaluate():');
 const { results, inputs, errors } = evaluate(nodes, edges, ctx);
 
 check('no errors', Object.keys(errors).length === 0, JSON.stringify(errors));
-check('graph input receives AM signal', inputs.graph?.signal?.samples.length === 2000);
-check('carrier length = 2000', results.carrier?.signal?.samples.length === 2000);
-check('message length = 2000', results.message?.signal?.samples.length === 2000);
-check('am output present', results.am?.signal?.samples.length === 2000);
+check('graph input receives AM signal', inputs.graph?.signal?.samples.length === 4000);
+check('carrier length = 2000 samples', results.carrier?.signal?.samples.length === 4000);
+check('message length = 2000 samples', results.message?.signal?.samples.length === 4000);
+check('am output present', results.am?.signal?.samples.length === 4000);
 check('graph has no outputs', results.graph !== undefined && Object.keys(results.graph).length === 0);
 
 const am = results.am.signal.samples;
 let peak = 0;
-for (let i = 0; i < am.length; i++) peak = Math.max(peak, Math.abs(am[i]));
+for (let i = 0; i < am.length; i += 2) peak = Math.max(peak, Math.abs(am[i]));
 // mu=0.8, carrier amp=1 -> expected peak ~1.8
 check('AM peak ~1.8', Math.abs(peak - 1.8) < 0.02, `got ${peak.toFixed(4)}`);
 
 let maxDev = 0;
-for (let i = 0; i < am.length; i++) {
-  const t = i / ctx.sampleRate;
+for (let i = 0; i < am.length; i += 2) {
+  const t = i / 2 / ctx.sampleRate;
   const c = Math.sin(2 * Math.PI * 1000 * t);
   const m = Math.sin(2 * Math.PI * 100 * t);
   const expected = c * (1 + 0.8 * m);
   maxDev = Math.max(maxDev, Math.abs(am[i] - expected));
 }
 check('AM samples match (1+mu*m)*c', maxDev < 1e-5, `maxDev=${maxDev}`);
+let amImagZero = true;
+for (let i = 1; i < am.length; i += 2) if (am[i] !== 0) amImagZero = false;
+check('AM real-input output has zero imaginary part', amImagZero);
 
 console.log('AM normalization checkbox:');
 const normNodes: EngineNode[] = [
@@ -226,8 +232,8 @@ const amRaw = normEval.results['am-raw']?.signal?.samples;
 const amNorm = normEval.results['am-norm']?.signal?.samples;
 let normDev = 0;
 if (amRaw) {
-  for (let i = 0; i < amRaw.length; i++) {
-    const t = i / ctx.sampleRate;
+  for (let i = 0; i < amRaw.length; i += 2) {
+    const t = i / 2 / ctx.sampleRate;
     const c = Math.sin(2 * Math.PI * 1000 * t);
     const m = Math.sin(2 * Math.PI * 100 * t);
     normDev = Math.max(normDev, Math.abs(amRaw[i] - c * (1 + 0.8 * 0.5 * m)));
@@ -236,7 +242,7 @@ if (amRaw) {
 check('checkbox off: message amp scales depth', normDev < 1e-5, `maxDev=${normDev}`);
 let rawPeak = 0;
 let normPeak = 0;
-for (let i = 0; i < (amRaw?.length ?? 0); i++) {
+for (let i = 0; i < (amRaw?.length ?? 0); i += 2) {
   rawPeak = Math.max(rawPeak, Math.abs(amRaw![i]));
   normPeak = Math.max(normPeak, Math.abs(amNorm![i]));
 }
@@ -261,8 +267,8 @@ check('DSB-SC graphs no errors', Object.keys(dsbEval.errors).length === 0, JSON.
 const dsb = dsbEval.results['am-dsb']?.signal?.samples;
 let dsbDev = 0;
 if (dsb) {
-  for (let i = 0; i < dsb.length; i++) {
-    const t = i / ctx.sampleRate;
+  for (let i = 0; i < dsb.length; i += 2) {
+    const t = i / 2 / ctx.sampleRate;
     dsbDev = Math.max(dsbDev, Math.abs(dsb[i] - Math.sin(2 * Math.PI * 1000 * t) * (0.8 * 0.5 * Math.sin(2 * Math.PI * 100 * t))));
   }
 }
@@ -270,16 +276,16 @@ check('DSB-SC samples match mu*m*c (no 1+ term)', dsbDev < 1e-5, `maxDev=${dsbDe
 const dsbNorm = dsbEval.results['am-dsb-norm']?.signal?.samples;
 let dsbNormDev = 0;
 if (dsbNorm) {
-  for (let i = 0; i < dsbNorm.length; i++) {
-    const t = i / ctx.sampleRate;
+  for (let i = 0; i < dsbNorm.length; i += 2) {
+    const t = i / 2 / ctx.sampleRate;
     dsbNormDev = Math.max(dsbNormDev, Math.abs(dsbNorm[i] - Math.sin(2 * Math.PI * 1000 * t) * (0.8 * Math.sin(2 * Math.PI * 100 * t))));
   }
 }
 check('DSB-SC normalized scales by mu*m/peak(m)', dsbNormDev < 1e-5, `maxDev=${dsbNormDev}`);
 let dsbMean = 0;
 if (dsb) {
-  for (let i = 0; i < dsb.length; i++) dsbMean += dsb[i];
-  dsbMean /= dsb.length;
+  for (let i = 0; i < dsb.length; i += 2) dsbMean += dsb[i];
+  dsbMean /= dsb.length / 2;
 }
 check('DSB-SC mean ~0 (carrier suppressed)', Math.abs(dsbMean) < 0.01, `mean=${dsbMean.toFixed(4)}`);
 
@@ -298,7 +304,7 @@ check('partial eval has no errors', Object.keys(partial.errors).length === 0, JS
 
 console.log('settings change (duration 0.01):');
 const short = evaluate(nodes, edges, { sampleRate: 50000, duration: 0.01 });
-check('resampled length = 500', short.results.carrier?.signal?.samples.length === 500);
+check('resampled length = 500 samples', short.results.carrier?.signal?.samples.length === 1000);
 
 console.log('resampler:');
 const resNodes: EngineNode[] = [
@@ -311,7 +317,7 @@ const resEdges: EngineEdge[] = [
 const res = evaluate(resNodes, resEdges, ctx);
 check('resampler no errors', Object.keys(res.errors).length === 0, JSON.stringify(res.errors));
 check('resampler output rate = ctx rate', res.results.rs?.signal?.sampleRate === ctx.sampleRate);
-check('resampler length = 2000', res.results.rs?.signal?.samples.length === 2000);
+check('resampler length = 2000 samples', res.results.rs?.signal?.samples.length === 4000);
 check('resampler preserves duration', res.results.rs?.signal?.duration === 0.02);
 const drSig = res.results.dr?.signal;
 const rsSig = res.results.rs?.signal;
@@ -337,36 +343,45 @@ const hrSig = up.results.hr?.signal;
 const upSig = up.results.rs3?.signal;
 const hrSamples = hrSig && !isSpectrum(hrSig) ? hrSig.samples : undefined;
 const upSamples = upSig && !isSpectrum(upSig) ? upSig.samples : undefined;
-check('upsample output length = 2000 at ctx rate', upSamples?.length === 2000 && upSig?.sampleRate === ctx.sampleRate);
+check('upsample output length = 2000 samples at ctx rate', upSamples?.length === 4000 && upSig?.sampleRate === ctx.sampleRate);
 let upLerpErr = 0;
 let upEndsOk = false;
 if (hrSamples && upSamples) {
-  const inN = hrSamples.length;
-  const outN = upSamples.length;
+  const inN = hrSamples.length >> 1;
+  const outN = upSamples.length >> 1;
   const scale = (inN - 1) / Math.max(1, outN - 1);
   for (let j = 0; j < outN; j++) {
     const pos = j * scale;
     const i0 = Math.floor(pos);
     const frac = pos - i0;
-    const a = hrSamples[Math.min(i0, inN - 1)];
-    const b = hrSamples[Math.min(i0 + 1, inN - 1)];
-    upLerpErr = Math.max(upLerpErr, Math.abs(upSamples[j] - (a + (b - a) * frac)));
+    const ai = Math.min(i0, inN - 1) * 2;
+    const bi = Math.min(i0 + 1, inN - 1) * 2;
+    upLerpErr = Math.max(
+      upLerpErr,
+      Math.abs(upSamples[j * 2] - (hrSamples[ai] + (hrSamples[bi] - hrSamples[ai]) * frac)),
+      Math.abs(upSamples[j * 2 + 1] - (hrSamples[ai + 1] + (hrSamples[bi + 1] - hrSamples[ai + 1]) * frac)),
+    );
   }
-  upEndsOk = inN === 1000 && outN === 2000 && upSamples[0] === hrSamples[0] && upSamples[outN - 1] === hrSamples[inN - 1];
+  upEndsOk =
+    inN === 1000 &&
+    outN === 2000 &&
+    upSamples[0] === hrSamples[0] &&
+    upSamples[outN * 2 - 2] === hrSamples[inN * 2 - 2] &&
+    upSamples[outN * 2 - 1] === hrSamples[inN * 2 - 1];
 }
 check('upsample anchors endpoints exactly', upEndsOk);
 check('upsample matches linear interpolation', upLerpErr < 1e-6, `maxErr=${upLerpErr}`);
 
 const rsBlock = getBlock('resampler')!;
-const divSamples = new Float32Array(601);
-for (let i = 0; i < 601; i++) divSamples[i] = i / 600;
+const divSamples = new Float32Array(1202);
+for (let i = 0; i < 601; i++) divSamples[i * 2] = i / 600;
 const divSig: Signal = { samples: divSamples, sampleRate: 30000, duration: 601 / 30000 };
 const divOut = rsBlock.process({ signal: divSig }, {}, ctx).signal;
 const divOutSig = divOut && !isSpectrum(divOut) ? divOut : undefined;
 check(
-  'resampler duration = samples.length / sampleRate on divergent ratio',
+  'resampler duration = sample count / sampleRate on divergent ratio',
   divOutSig !== undefined &&
-    divOutSig.duration === divOutSig.samples.length / divOutSig.sampleRate &&
+    divOutSig.duration === divOutSig.samples.length / 2 / divOutSig.sampleRate &&
     divOutSig.duration !== divSig.duration,
 );
 
@@ -401,12 +416,12 @@ const addEdges: EngineEdge[] = [
 const addRes = evaluate(addNodes, addEdges, ctx);
 check('add no errors', Object.keys(addRes.errors).length === 0, JSON.stringify(addRes.errors));
 const addOut = addRes.results.sum?.signal;
-check('add output length = 2000', addOut?.samples.length === 2000);
+check('add output length = 2000 samples', addOut?.samples.length === 4000);
 check('add output rate = ctx rate', addOut?.sampleRate === ctx.sampleRate);
 let addDev = 0;
 if (addOut && !isSpectrum(addOut)) {
-  for (let i = 0; i < addOut.samples.length; i++) {
-    const t = i / ctx.sampleRate;
+  for (let i = 0; i < addOut.samples.length; i += 2) {
+    const t = i / 2 / ctx.sampleRate;
     const expected =
       Math.sin(2 * Math.PI * 1000 * t) + Math.sin(2 * Math.PI * 100 * t);
     addDev = Math.max(addDev, Math.abs(addOut.samples[i] - expected));
@@ -710,15 +725,18 @@ check('round-trip no errors', Object.keys(rt.errors).length === 0, JSON.stringif
 const rtSrc = rt.results['rt-s']?.signal;
 const rtOut = rt.results['rt-if']?.signal;
 let rtDev = 0;
+let rtImagDev = 0;
 let rtRan = false;
 if (!isSpectrum(rtSrc) && !isSpectrum(rtOut) && rtSrc !== undefined && rtOut !== undefined) {
   rtRan = true;
-  const n = Math.min(1024, rtSrc.samples.length, rtOut.samples.length);
+  const n = Math.min(1024, rtSrc.samples.length >> 1, rtOut.samples.length >> 1);
   for (let i = 0; i < n; i++) {
-    rtDev = Math.max(rtDev, Math.abs(rtSrc.samples[i] - rtOut.samples[i]));
+    rtDev = Math.max(rtDev, Math.abs(rtSrc.samples[i * 2] - rtOut.samples[i * 2]));
+    rtImagDev = Math.max(rtImagDev, Math.abs(rtOut.samples[i * 2 + 1]));
   }
 }
 check('round-trip reconstructs first 1024 samples', rtRan && rtDev < 1e-4, `maxDev=${rtDev}`);
+check('round-trip of real signal has ~zero imaginary part', rtRan && rtImagDev < 1e-6, `maxImag=${rtImagDev}`);
 
 console.log('fft zero-padding:');
 const padNodes: EngineNode[] = [
@@ -1248,11 +1266,14 @@ for (let i = 0; i < carrierOnly.length; i++) {
   fmZeroErr = Math.max(fmZeroErr, Math.abs(fmZero[i] - carrierOnly[i]));
 }
 check('FM deviation 0 reproduces carrier', fmZeroErr < 1e-6, `maxErr=${fmZeroErr}`);
+let fmZeroImag = 0;
+for (let i = 1; i < fmZero.length; i += 2) fmZeroImag = Math.max(fmZeroImag, Math.abs(fmZero[i]));
+check('FM real-input output has zero imaginary part', fmZeroImag === 0, `maxImag=${fmZeroImag}`);
 
 const fmSig = runFm(1000);
 let fmErr = 0;
-for (let i = 0; i < fmSig.length; i++) {
-  const t = i / ctx.sampleRate;
+for (let i = 0; i < fmSig.length; i += 2) {
+  const t = i / 2 / ctx.sampleRate;
   const integral = (1 - Math.cos(2 * Math.PI * 100 * t)) / (2 * Math.PI * 100);
   const expected = Math.sin(2 * Math.PI * 1000 * t + 2 * Math.PI * 1000 * integral);
   fmErr = Math.max(fmErr, Math.abs(fmSig[i] - expected));
@@ -1261,8 +1282,8 @@ check('FM samples match closed form (beta=10)', fmErr < 1e-3, `maxErr=${fmErr}`)
 
 const fm90 = runFm(1000, 90);
 let fm90Err = 0;
-for (let i = 0; i < fm90.length; i++) {
-  const t = i / ctx.sampleRate;
+for (let i = 0; i < fm90.length; i += 2) {
+  const t = i / 2 / ctx.sampleRate;
   const integral = (1 - Math.cos(2 * Math.PI * 100 * t)) / (2 * Math.PI * 100);
   const expected = Math.sin(2 * Math.PI * 1000 * t + Math.PI / 2 + 2 * Math.PI * 1000 * integral);
   fm90Err = Math.max(fm90Err, Math.abs(fm90[i] - expected));
@@ -1277,9 +1298,63 @@ const fmPartial = evaluate(
 check('FM missing inputs returns {}', fmPartial !== undefined && Object.keys(fmPartial).length === 0);
 
 const fmBlock = getBlock('fmModulator')!;
+function runFmComplex(carrierRe: Float32Array, carrierIm: Float32Array, message: Float32Array, deviation: number): Signal {
+  const n = carrierRe.length;
+  const c = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) {
+    c[i * 2] = carrierRe[i];
+    c[i * 2 + 1] = carrierIm[i];
+  }
+  return fmBlock.process(
+    { carrier: { samples: c, sampleRate: ctx.sampleRate, duration: n / ctx.sampleRate, complex: true }, message: fmSignal(message) },
+    { ...defaultParams('fmModulator'), deviation },
+    ctx,
+  ).signal as Signal;
+}
+
+{
+  const fmN2 = 2000;
+  const w = (2 * Math.PI * 1000) / ctx.sampleRate;
+  const carRe = new Float32Array(fmN2);
+  const carIm = new Float32Array(fmN2);
+  for (let i = 0; i < fmN2; i++) {
+    carRe[i] = Math.sin(w * i);
+    carIm[i] = -Math.cos(w * i);
+  }
+  const msg = new Float32Array(fmN2 * 2);
+  const fmMsg = new Float32Array(fmN2 * 2);
+  for (let i = 0; i < fmN2; i++) fmMsg[i * 2] = Math.sin(2 * Math.PI * 100 * (i / ctx.sampleRate));
+  const fmC0 = runFmComplex(carRe, carIm, msg, 0);
+  let dev0Err = 0;
+  let dev0Flag = 0;
+  for (let i = 0; i < fmN2; i++) {
+    dev0Err = Math.max(dev0Err, Math.abs(fmC0.samples[i * 2] - carRe[i]), Math.abs(fmC0.samples[i * 2 + 1] - carIm[i]));
+    if (fmC0.samples[i * 2 + 1] !== 0) dev0Flag++;
+  }
+  check('FM complex carrier: deviation 0 reproduces analytic carrier', dev0Err < 1e-5, `maxErr=${dev0Err}`);
+  check('FM complex carrier: deviation 0 keeps quadrature (imag nonzero)', dev0Flag > 0);
+  check('FM complex carrier: output flagged complex', fmC0.complex === true);
+
+  const fmReal = runFmBlock(sineBuf(1000, 1, 0, fmN2), fmMsg, 1000);
+  const fmComp = runFmComplex(carRe, carIm, fmMsg, 1000);
+  let realPathErr = 0;
+  for (let i = 0; i < fmN2; i++) realPathErr = Math.max(realPathErr, Math.abs(fmComp.samples[i * 2] - fmReal[i * 2]));
+  check('FM complex path: real part matches real-input path', realPathErr < 1e-6, `maxErr=${realPathErr}`);
+
+  let qErr = 0;
+  for (let i = 0; i < fmN2; i++) {
+    const t = i / ctx.sampleRate;
+    const integral = (1 - Math.cos(2 * Math.PI * 100 * t)) / (2 * Math.PI * 100);
+    const expectedRe = Math.sin(2 * Math.PI * 1000 * t + 2 * Math.PI * 1000 * integral);
+    const expectedIm = -Math.cos(2 * Math.PI * 1000 * t + 2 * Math.PI * 1000 * integral);
+    qErr = Math.max(qErr, Math.abs(fmComp.samples[i * 2] - expectedRe), Math.abs(fmComp.samples[i * 2 + 1] - expectedIm));
+  }
+  check('FM complex carrier: both components match closed form (beta=10)', qErr < 1e-3, `maxErr=${qErr}`);
+}
+
 const fmN = Math.round(ctx.sampleRate * ctx.duration);
 function fmSignal(samples: Float32Array): Signal {
-  return { samples, sampleRate: ctx.sampleRate, duration: samples.length / ctx.sampleRate };
+  return { samples, sampleRate: ctx.sampleRate, duration: (samples.length >> 1) / ctx.sampleRate };
 }
 function runFmBlock(carrier: Float32Array, message: Float32Array, deviation: number): Float32Array {
   const out = fmBlock.process(
@@ -1290,14 +1365,14 @@ function runFmBlock(carrier: Float32Array, message: Float32Array, deviation: num
   return (out.signal as Signal).samples;
 }
 function sineBuf(freq: number, amp: number, phaseDeg: number, len: number): Float32Array {
-  const buf = new Float32Array(len);
+  const buf = new Float32Array(len * 2);
   const w = (2 * Math.PI * freq) / ctx.sampleRate;
   const phase = (phaseDeg * Math.PI) / 180;
-  for (let i = 0; i < len; i++) buf[i] = amp * Math.sin(w * i + phase);
+  for (let i = 0; i < len; i++) buf[i * 2] = amp * Math.sin(w * i + phase);
   return buf;
 }
 
-const fmSilentMsg = new Float32Array(fmN);
+const fmSilentMsg = new Float32Array(fmN * 2);
 let fmSweepFails = 0;
 let fmSweepWorst = 0;
 for (let deg = 0; deg < 360; deg++) {
@@ -1321,10 +1396,10 @@ for (let k = 35; k <= 45; k++) {
   const fk = (k * ctx.sampleRate) / (2 * fmN);
   let re = 0;
   let im = 0;
-  for (let i = 0; i < fmN; i++) {
-    const ph = (2 * Math.PI * fk * i) / ctx.sampleRate;
-    re += fm1005Out[i] * Math.cos(ph);
-    im -= fm1005Out[i] * Math.sin(ph);
+  for (let s = 0; s < fmN; s++) {
+    const ph = (2 * Math.PI * fk * s) / ctx.sampleRate;
+    re += fm1005Out[s * 2] * Math.cos(ph);
+    im -= fm1005Out[s * 2] * Math.sin(ph);
   }
   const c = re * re + im * im;
   if (c > fm1005BestC) {
@@ -1342,11 +1417,11 @@ check(
 let fmDegOk = true;
 for (const len of [1, 2]) {
   const msg = sineBuf(100, 0.5, 0, len);
-  const carriers = [sineBuf(1000, 1, 0, len), sineBuf(1000, 1, 90, len), sineBuf(1000, 1, 180, len), new Float32Array(len)];
+  const carriers = [sineBuf(1000, 1, 0, len), sineBuf(1000, 1, 90, len), sineBuf(1000, 1, 180, len), new Float32Array(len * 2)];
   for (const carrier of carriers) {
     for (const dev of [0, 5000]) {
       const out = runFmBlock(carrier, msg, dev);
-      if (out.length !== len) fmDegOk = false;
+      if (out.length !== len * 2) fmDegOk = false;
       for (let i = 0; i < out.length; i++) if (!Number.isFinite(out[i])) fmDegOk = false;
     }
   }
@@ -1372,8 +1447,8 @@ check('multiply/gain graph no errors', Object.keys(mgEval.errors).length === 0, 
 const mulOut = mgEval.results.mul?.signal?.samples;
 let mulDev = 0;
 if (mulOut) {
-  for (let i = 0; i < mulOut.length; i++) {
-    const t = i / ctx.sampleRate;
+  for (let i = 0; i < mulOut.length; i += 2) {
+    const t = i / 2 / ctx.sampleRate;
     mulDev = Math.max(mulDev, Math.abs(mulOut[i] - Math.sin(2 * Math.PI * 1000 * t) * 0.5 * Math.sin(2 * Math.PI * 100 * t)));
   }
 }
@@ -1407,9 +1482,9 @@ const lpEdges: EngineEdge[] = [
 const lpEval = evaluate(lpNodes, lpEdges, ctx);
 check('lowpass graph no errors', Object.keys(lpEval.errors).length === 0, JSON.stringify(lpEval.errors));
 function lpTone(freq: number): Signal {
-  const samples = new Float32Array(2000);
-  for (let i = 0; i < samples.length; i++) samples[i] = Math.sin(2 * Math.PI * freq * (i / ctx.sampleRate));
-  return { samples, sampleRate: ctx.sampleRate, duration: samples.length / ctx.sampleRate };
+  const samples = new Float32Array(4000);
+  for (let i = 0; i < 2000; i++) samples[i * 2] = Math.sin(2 * Math.PI * freq * (i / ctx.sampleRate));
+  return { samples, sampleRate: ctx.sampleRate, duration: 2000 / ctx.sampleRate };
 }
 function runLp(tone: Signal): Signal {
   return getBlock('lowpassFilter')!.process({ in: tone }, lpFilterParams, ctx).signal as Signal;
@@ -1418,35 +1493,37 @@ const edgeN = 200;
 const lpPassIn = lpTone(500);
 const lpPassOut = runLp(lpPassIn);
 let lpPassDev = 0;
-for (let i = edgeN; i < lpPassOut.samples.length - edgeN; i++) {
+for (let i = edgeN * 2; i < lpPassOut.samples.length - edgeN * 2; i += 2) {
   lpPassDev = Math.max(lpPassDev, Math.abs(lpPassOut.samples[i] - lpPassIn.samples[i]));
 }
 check('lowpass: 500 Hz tone in passband preserved (tol 0.05)', lpPassDev < 0.05, `maxDev=${lpPassDev}`);
 const lpStopOut = runLp(lpTone(20000));
 let lpStopPeak = 0;
-for (let i = edgeN; i < lpStopOut.samples.length - edgeN; i++) {
+for (let i = edgeN * 2; i < lpStopOut.samples.length - edgeN * 2; i += 2) {
   lpStopPeak = Math.max(lpStopPeak, Math.abs(lpStopOut.samples[i]));
 }
 check('lowpass: 20 kHz tone (5x cutoff) attenuated < 5%', lpStopPeak < 0.05, `peak=${lpStopPeak}`);
+const lpDirectSamples = new Float32Array(4000);
+for (let i = 0; i < 2000; i++) lpDirectSamples[i * 2] = 1;
 const lpDirect = getBlock('lowpassFilter')!.process(
-  { in: { samples: new Float32Array(2000).fill(1), sampleRate: 100000, duration: 0.02 } },
+  { in: { samples: lpDirectSamples, sampleRate: 100000, duration: 0.02 } },
   { ...defaultParams('lowpassFilter'), cutoff: 4000 },
   ctx,
 );
 const dcSig = lpDirect.signal && !isSpectrum(lpDirect.signal) ? lpDirect.signal.samples : undefined;
 let dcDev = 0;
 if (dcSig) {
-  for (let i = 300; i < dcSig.length - 300; i++) dcDev = Math.max(dcDev, Math.abs(dcSig[i] - 1));
+  for (let i = 600; i < dcSig.length - 600; i += 2) dcDev = Math.max(dcDev, Math.abs(dcSig[i] - 1));
 }
 check('lowpass: DC gain ~1 in steady state', dcDev < 0.01, `maxDev=${dcDev}`);
 check('lowpass: cutoff >= Nyquist is passthrough', (() => {
   const out = getBlock('lowpassFilter')!.process(
-    { in: { samples: new Float32Array([1, 2, 3, 4, 5, 6, 7]), sampleRate: 100000, duration: 7e-5 } },
+    { in: { samples: new Float32Array([1, 0, 2, 0, 3, 0, 4, 0, 5, 0, 6, 0, 7, 0]), sampleRate: 100000, duration: 7e-5 } },
     { ...defaultParams('lowpassFilter'), cutoff: 60000 },
     ctx,
   );
   const s = out.signal && !isSpectrum(out.signal) ? out.signal.samples : undefined;
-  return !!s && s.length === 7 && s[0] === 1 && s[6] === 7;
+  return !!s && s.length === 14 && s[0] === 1 && s[12] === 7;
 })());
 const lpPartial = evaluate([{ id: 'lp0', type: 'lowpassFilter', params: defaultParams('lowpassFilter') }], [], ctx).results.lp0;
 check('lowpass missing input returns {}', lpPartial !== undefined && Object.keys(lpPartial).length === 0);
@@ -1454,8 +1531,8 @@ check('lowpass missing input returns {}', lpPartial !== undefined && Object.keys
 console.log('lowpass impulse centering + fc gain:');
 {
   const lpN = 4000;
-  const impulseIn = new Float32Array(lpN);
-  impulseIn[lpN / 2] = 1;
+  const impulseIn = new Float32Array(lpN * 2);
+  impulseIn[lpN] = 1;
   const impulseOut = getBlock('lowpassFilter')!.process(
     { in: { samples: impulseIn, sampleRate: ctx.sampleRate, duration: lpN / ctx.sampleRate } },
     { ...defaultParams('lowpassFilter'), cutoff: 10000, taps: 31, window: 'rectangular' },
@@ -1464,8 +1541,8 @@ console.log('lowpass impulse centering + fc gain:');
   let lpPeakIdx = -1;
   let lpPeakVal = 0;
   for (let i = 0; i < lpN; i++) {
-    if (Math.abs(impulseOut.samples[i]) > lpPeakVal) {
-      lpPeakVal = Math.abs(impulseOut.samples[i]);
+    if (Math.abs(impulseOut.samples[i * 2]) > lpPeakVal) {
+      lpPeakVal = Math.abs(impulseOut.samples[i * 2]);
       lpPeakIdx = i;
     }
   }
@@ -1485,11 +1562,16 @@ console.log('lowpass impulse centering + fc gain:');
     const im = s2 * Math.sin(k);
     return (2 / x.length) * Math.hypot(re, im);
   }
+  function realSegment(sig: Signal, from: number, to: number): Float32Array {
+    const out = new Float32Array(to - from);
+    for (let i = from; i < to; i++) out[i - from] = sig.samples[i * 2];
+    return out;
+  }
   const fcTone = lpTone(4000);
   const fcOut = runLp(fcTone);
   const edgeN2 = 300;
-  const inSeg = fcTone.samples.slice(edgeN2, fcTone.samples.length - edgeN2);
-  const outSeg = fcOut.samples.slice(edgeN2, fcOut.samples.length - edgeN2);
+  const inSeg = realSegment(fcTone, edgeN2, 2000 - edgeN2);
+  const outSeg = realSegment(fcOut, edgeN2, 2000 - edgeN2);
   const fcGain = goertzelAmp(outSeg, 4000) / goertzelAmp(inSeg, 4000);
   check('lowpass gain at cutoff is 0.5 (-6 dB)', Math.abs(fcGain - 0.5) < 0.05, `gain=${fcGain.toFixed(4)}`);
 }
@@ -1501,11 +1583,14 @@ const squareNodes: EngineNode[] = [
 ];
 const sqSig = evaluate(squareNodes, [], ctx).results.sq.signal.samples;
 let sqErr = 0;
-for (let i = 0; i < 200; i++) {
-  const expected = i % 100 < 50 ? 1 : -1;
-  sqErr = Math.max(sqErr, Math.abs(sqSig[i] - expected));
+for (let s = 0; s < 200; s++) {
+  const expected = s % 100 < 50 ? 1 : -1;
+  sqErr = Math.max(sqErr, Math.abs(sqSig[s * 2] - expected));
 }
 check('square 50% duty is ±1 V at 1 kHz', sqErr < 1e-6, `maxErr=${sqErr}`);
+let sqImagZero = true;
+for (let i = 1; i < sqSig.length; i += 2) if (sqSig[i] !== 0) sqImagZero = false;
+check('square source imaginary part is all zero', sqImagZero);
 
 const sq25 = evaluate(
   [{ id: 'sq', type: 'squareSource', params: { ...defaultParams('squareSource'), duty: 25, amplitude: 0.5 } }],
@@ -1513,9 +1598,9 @@ const sq25 = evaluate(
   ctx,
 ).results.sq.signal.samples;
 let sq25Err = 0;
-for (let i = 0; i < 200; i++) {
-  const expected = i % 100 < 25 ? 0.5 : -0.5;
-  sq25Err = Math.max(sq25Err, Math.abs(sq25[i] - expected));
+for (let s = 0; s < 200; s++) {
+  const expected = s % 100 < 25 ? 0.5 : -0.5;
+  sq25Err = Math.max(sq25Err, Math.abs(sq25[s * 2] - expected));
 }
 check('square 25% duty honors amp=0.5', sq25Err < 1e-6, `maxErr=${sq25Err}`);
 
@@ -1525,9 +1610,9 @@ const sqPhase = evaluate(
   ctx,
 ).results.sq.signal.samples;
 let sqPhErr = 0;
-for (let i = 0; i < 200; i++) {
-  const expected = i % 100 < 50 ? -1 : 1;
-  sqPhErr = Math.max(sqPhErr, Math.abs(sqPhase[i] - expected));
+for (let s = 0; s < 200; s++) {
+  const expected = s % 100 < 50 ? -1 : 1;
+  sqPhErr = Math.max(sqPhErr, Math.abs(sqPhase[s * 2] - expected));
 }
 check('square phase 180° inverts polarity', sqPhErr < 1e-6, `maxErr=${sqPhErr}`);
 
@@ -1537,7 +1622,7 @@ const sqClamp = evaluate(
   ctx,
 ).results.sq.signal.samples;
 let sqClampOk = true;
-for (let i = 0; i < sqClamp.length; i++) {
+for (let i = 0; i < sqClamp.length; i += 2) {
   if (sqClamp[i] !== -1) sqClampOk = false;
 }
 check('square duty 0% sits at -amp', sqClampOk);
@@ -1548,7 +1633,7 @@ const sq100 = evaluate(
   ctx,
 ).results.sq.signal.samples;
 let sq100Ok = true;
-for (let i = 0; i < sq100.length; i++) {
+for (let i = 0; i < sq100.length; i += 2) {
   if (sq100[i] !== 1) sq100Ok = false;
 }
 check('square duty 100% sits at +amp', sq100Ok);
@@ -1563,7 +1648,7 @@ const noiseC = noiseDef.process({}, noiseParams(0.3, 2), ctx).signal;
 const sigA = noiseA && !isSpectrum(noiseA) ? noiseA.samples : undefined;
 const sigB = noiseB && !isSpectrum(noiseB) ? noiseB.samples : undefined;
 const sigC = noiseC && !isSpectrum(noiseC) ? noiseC.samples : undefined;
-check('AWGN output length = 2000', sigA?.length === 2000);
+check('AWGN output length = 2000 samples', sigA?.length === 4000);
 check('AWGN deterministic for identical params', (() => {
   if (!sigA || !sigB) return false;
   for (let i = 0; i < sigA.length; i++) if (sigA[i] !== sigB[i]) return false;
@@ -1576,7 +1661,7 @@ check('AWGN different seeds produce different buffers', (() => {
 })());
 const noiseZero = noiseDef.process({}, noiseParams(0, 1), ctx).signal;
 const sigZero = noiseZero && !isSpectrum(noiseZero) ? noiseZero.samples : undefined;
-let zeroOk = sigZero?.length === 2000;
+let zeroOk = sigZero?.length === 4000;
 if (sigZero) {
   for (let i = 0; i < sigZero.length; i++) if (sigZero[i] !== 0) zeroOk = false;
 }
@@ -1584,10 +1669,10 @@ check('AWGN sigma 0 produces all-zero samples', zeroOk === true);
 let noiseMean = 0;
 let noiseStd = 0;
 if (sigA) {
-  for (let i = 0; i < sigA.length; i++) noiseMean += sigA[i];
-  noiseMean /= sigA.length;
-  for (let i = 0; i < sigA.length; i++) noiseStd += (sigA[i] - noiseMean) ** 2;
-  noiseStd = Math.sqrt(noiseStd / sigA.length);
+  for (let i = 0; i < sigA.length; i += 2) noiseMean += sigA[i];
+  noiseMean /= sigA.length / 2;
+  for (let i = 0; i < sigA.length; i += 2) noiseStd += (sigA[i] - noiseMean) ** 2;
+  noiseStd = Math.sqrt(noiseStd / (sigA.length / 2));
 }
 check('AWGN sample mean ~0 (sigma 0.3)', Math.abs(noiseMean) < 0.05, `mean=${noiseMean.toFixed(4)}`);
 check('AWGN sample stddev ~0.3 (sigma 0.3)', Math.abs(noiseStd - 0.3) < 0.05, `std=${noiseStd.toFixed(4)}`);
@@ -1596,13 +1681,13 @@ console.log('AWGN channel block:');
 check('awgn registered', getBlock('awgn') !== undefined);
 const awgnDef = getBlock('awgn')!;
 const awgnParams = (sigma: number, seed: number) => ({ ...defaultParams('awgn'), sigma, seed });
-const awgnIn: Signal = { samples: new Float32Array(2000), sampleRate: ctx.sampleRate, duration: 0.02 };
-for (let i = 0; i < awgnIn.samples.length; i++) {
-  awgnIn.samples[i] = Math.sin(2 * Math.PI * 1000 * (i / ctx.sampleRate));
+const awgnIn: Signal = { samples: new Float32Array(4000), sampleRate: ctx.sampleRate, duration: 0.02 };
+for (let i = 0; i < 2000; i++) {
+  awgnIn.samples[i * 2] = Math.sin(2 * Math.PI * 1000 * (i / ctx.sampleRate));
 }
 const awgnOut = awgnDef.process({ in: awgnIn }, awgnParams(0.3, 1), ctx).signal;
 const awgnSig = awgnOut && !isSpectrum(awgnOut) ? awgnOut.samples : undefined;
-check('AWGN channel output length/rate follow input', awgnSig?.length === 2000 && awgnOut?.sampleRate === ctx.sampleRate && awgnOut?.duration === 0.02);
+check('AWGN channel output length/rate follow input', awgnSig?.length === 4000 && awgnOut?.sampleRate === ctx.sampleRate && awgnOut?.duration === 0.02);
 check('AWGN channel missing input returns {}', Object.keys(awgnDef.process({}, awgnParams(0.3, 1), ctx)).length === 0);
 check('AWGN channel deterministic for identical params', (() => {
   const b = awgnDef.process({ in: awgnIn }, awgnParams(0.3, 1), ctx).signal;
@@ -1617,7 +1702,7 @@ check('AWGN channel different seeds differ', (() => {
   return false;
 })());
 const awgnZero = awgnDef.process({ in: awgnIn }, awgnParams(0, 1), ctx).signal;
-let awgnZeroOk = awgnZero?.samples.length === 2000;
+let awgnZeroOk = awgnZero?.samples.length === 4000;
 if (awgnZero) {
   for (let i = 0; i < awgnZero.samples.length; i++) if (awgnZero.samples[i] !== awgnIn.samples[i]) awgnZeroOk = false;
 }
@@ -1625,10 +1710,10 @@ check('AWGN channel sigma 0 is exact passthrough', awgnZeroOk === true);
 let awgnErrMean = 0;
 let awgnErrStd = 0;
 if (awgnSig) {
-  for (let i = 0; i < awgnSig.length; i++) awgnErrMean += awgnSig[i] - awgnIn.samples[i];
-  awgnErrMean /= awgnSig.length;
-  for (let i = 0; i < awgnSig.length; i++) awgnErrStd += (awgnSig[i] - awgnIn.samples[i] - awgnErrMean) ** 2;
-  awgnErrStd = Math.sqrt(awgnErrStd / awgnSig.length);
+  for (let i = 0; i < awgnSig.length; i += 2) awgnErrMean += awgnSig[i] - awgnIn.samples[i];
+  awgnErrMean /= awgnSig.length / 2;
+  for (let i = 0; i < awgnSig.length; i += 2) awgnErrStd += (awgnSig[i] - awgnIn.samples[i] - awgnErrMean) ** 2;
+  awgnErrStd = Math.sqrt(awgnErrStd / (awgnSig.length / 2));
 }
 check('AWGN channel noise mean ~0 (sigma 0.3)', Math.abs(awgnErrMean) < 0.05, `mean=${awgnErrMean.toFixed(4)}`);
 check('AWGN channel noise stddev ~sigma (0.3)', Math.abs(awgnErrStd - 0.3) < 0.05, `std=${awgnErrStd.toFixed(4)}`);
@@ -1638,7 +1723,7 @@ check('phaseNoise registered', getBlock('phaseNoise') !== undefined);
 const pnDef = getBlock('phaseNoise')!;
 const pnParams = (sigma: number, seed: number) => ({ ...defaultParams('phaseNoise'), sigma, seed });
 const pnOut = pnDef.process({ in: awgnIn }, pnParams(0, 1), ctx).signal;
-let pnZeroOk = pnOut?.samples.length === 2000;
+let pnZeroOk = pnOut?.samples.length === 4000;
 if (pnOut) {
   for (let i = 0; i < pnOut.samples.length; i++) if (pnOut.samples[i] !== awgnIn.samples[i]) pnZeroOk = false;
 }
@@ -1661,25 +1746,27 @@ check('phase noise first sample untouched (phi 0)', pnSmall?.samples[0] === awgn
 let pnPeak = 0;
 let pnRms = 0;
 if (pnSmall) {
-  for (let i = 0; i < pnSmall.samples.length; i++) {
+  for (let i = 0; i < pnSmall.samples.length; i += 2) {
     pnPeak = Math.max(pnPeak, Math.abs(pnSmall.samples[i]));
     pnRms += pnSmall.samples[i] ** 2;
   }
-  pnRms = Math.sqrt(pnRms / pnSmall.samples.length);
+  pnRms = Math.sqrt(pnRms / (pnSmall.samples.length / 2));
 }
 check('phase noise 1deg keeps tone peak ~1', Math.abs(pnPeak - 1) < 0.05, `peak=${pnPeak.toFixed(4)}`);
 check('phase noise 1deg keeps tone rms ~0.707', Math.abs(pnRms - Math.SQRT1_2) < 0.05, `rms=${pnRms.toFixed(4)}`);
-const dcIn: Signal = { samples: new Float32Array(2000).fill(0.5), sampleRate: ctx.sampleRate, duration: 0.02 };
+const dcSamples = new Float32Array(4000);
+for (let i = 0; i < 2000; i++) dcSamples[i * 2] = 0.5;
+const dcIn: Signal = { samples: dcSamples, sampleRate: ctx.sampleRate, duration: 0.02 };
 const dcOut = pnDef.process({ in: dcIn }, pnParams(10, 1), ctx).signal;
-let dcOk = dcOut?.samples.length === 2000;
+let dcOk = dcOut?.samples.length === 4000;
 if (dcOut) {
-  for (let i = 0; i < dcOut.samples.length; i++) if (Math.abs(dcOut.samples[i] - 0.5) > 1e-6) dcOk = false;
+  for (let i = 0; i < dcOut.samples.length; i += 2) if (Math.abs(dcOut.samples[i] - 0.5) > 1e-6) dcOk = false;
 }
 check('phase noise preserves pure DC exactly', dcOk === true);
 const pnBig = pnDef.process({ in: awgnIn }, pnParams(20, 1), ctx).signal;
 let pnBigDiff = 0;
 if (pnBig) {
-  for (let i = 0; i < pnBig.samples.length; i++) pnBigDiff = Math.max(pnBigDiff, Math.abs(pnBig.samples[i] - awgnIn.samples[i]));
+  for (let i = 0; i < pnBig.samples.length; i += 2) pnBigDiff = Math.max(pnBigDiff, Math.abs(pnBig.samples[i] - awgnIn.samples[i]));
 }
 check('phase noise 20deg visibly perturbs the tone', pnBigDiff > 0.3, `maxDiff=${pnBigDiff.toFixed(4)}`);
 check('phase noise output stays real/bounded (peak <= ~1.05)', pnBig ? Math.max(...pnBig.samples) < 1.06 : false);
@@ -1697,14 +1784,14 @@ const noiseEdges: EngineEdge[] = [
 ];
 const noiseEval = evaluate(noiseNodes, noiseEdges, ctx);
 check('noise graph no errors', Object.keys(noiseEval.errors).length === 0, JSON.stringify(noiseEval.errors));
-check('noise graph output length = 2000', noiseEval.results.sum?.signal?.samples.length === 2000);
+check('noise graph output length = 2000 samples', noiseEval.results.sum?.signal?.samples.length === 4000);
 
 console.log('delay block:');
 check('delay registered', getBlock('delay') !== undefined);
-const delaySig = new Float32Array(2000);
-for (let i = 0; i < delaySig.length; i++) {
+const delaySig = new Float32Array(4000);
+for (let i = 0; i < 2000; i++) {
   const t = i / ctx.sampleRate;
-  delaySig[i] = Math.sin(2 * Math.PI * 1000 * t) + 0.5 * Math.cos(2 * Math.PI * 250 * t);
+  delaySig[i * 2] = Math.sin(2 * Math.PI * 1000 * t) + 0.5 * Math.cos(2 * Math.PI * 250 * t);
 }
 const delayOut = getBlock('delay')!.process(
   { in: { samples: delaySig, sampleRate: ctx.sampleRate, duration: 0.02 } },
@@ -1716,10 +1803,10 @@ const D = 10;
 let shiftErr = 0;
 let headOk = true;
 if (dSamples) {
-  for (let i = D; i < dSamples.length; i++) {
-    shiftErr = Math.max(shiftErr, Math.abs(dSamples[i] - delaySig[i - D]));
+  for (let i = D * 2; i < dSamples.length; i++) {
+    shiftErr = Math.max(shiftErr, Math.abs(dSamples[i] - delaySig[i - D * 2]));
   }
-  for (let i = 0; i < D; i++) {
+  for (let i = 0; i < D * 2; i++) {
     if (dSamples[i] !== 0) headOk = false;
   }
 }
@@ -1732,7 +1819,7 @@ const delayZero = getBlock('delay')!.process(
   ctx,
 ).signal;
 const zSamples = delayZero && !isSpectrum(delayZero) ? delayZero.samples : undefined;
-let passthroughOk = zSamples?.length === 2000;
+let passthroughOk = zSamples?.length === 4000;
 if (zSamples) {
   for (let i = 0; i < zSamples.length; i++) {
     if (zSamples[i] !== delaySig[i]) passthroughOk = false;
@@ -1746,7 +1833,7 @@ const delayFrac = getBlock('delay')!.process(
   ctx,
 ).signal;
 const fSamples = delayFrac && !isSpectrum(delayFrac) ? delayFrac.samples : undefined;
-let fracOk = fSamples?.length === 2000;
+let fracOk = fSamples?.length === 4000;
 if (fSamples && dSamples) {
   for (let i = 0; i < fSamples.length; i++) {
     if (fSamples[i] !== dSamples[i]) fracOk = false;
@@ -1760,10 +1847,10 @@ const delayHalf = getBlock('delay')!.process(
   ctx,
 ).signal;
 const halfSamples = delayHalf && !isSpectrum(delayHalf) ? delayHalf.samples : undefined;
-let halfRoundOk = halfSamples?.length === 2000;
+let halfRoundOk = halfSamples?.length === 4000;
 if (halfSamples) {
-  for (let i = 0; i < 3; i++) if (halfSamples[i] !== 0) halfRoundOk = false;
-  for (let i = 3; i < halfSamples.length; i++) if (halfSamples[i] !== delaySig[i - 3]) halfRoundOk = false;
+  for (let i = 0; i < 6; i++) if (halfSamples[i] !== 0) halfRoundOk = false;
+  for (let i = 6; i < halfSamples.length; i++) if (halfSamples[i] !== delaySig[i - 6]) halfRoundOk = false;
 }
 check('delay 0.025 ms rounds 2.5 samples half-up to 3', halfRoundOk === true);
 
@@ -1773,13 +1860,13 @@ const delayHuge = getBlock('delay')!.process(
   ctx,
 ).signal;
 const hugeSamples = delayHuge && !isSpectrum(delayHuge) ? delayHuge.samples : undefined;
-let hugeOk = hugeSamples?.length === 2000;
+let hugeOk = hugeSamples?.length === 4000;
 if (hugeSamples) {
   for (let i = 0; i < hugeSamples.length; i++) if (hugeSamples[i] !== 0) hugeOk = false;
 }
 check('delay beyond buffer outputs all zeros', hugeOk === true);
 
-check('delay output length = input length', dSamples?.length === 2000);
+check('delay output length = input length', dSamples?.length === 4000);
 check('delay output rate = input rate', delayOut && !isSpectrum(delayOut) ? delayOut.sampleRate === 100000 : false);
 check('delay output duration = sample span', delayOut && !isSpectrum(delayOut) ? delayOut.duration === 2000 / ctx.sampleRate : false);
 
@@ -1797,7 +1884,7 @@ const dGraphEdges: EngineEdge[] = [
 ];
 const dGraph = evaluate(dGraphNodes, dGraphEdges, ctx);
 check('sine -> delay -> timeGraph no errors', Object.keys(dGraph.errors).length === 0, JSON.stringify(dGraph.errors));
-check('delay graph output length = 2000', dGraph.results.d?.signal?.samples.length === 2000);
+check('delay graph output length = 2000 samples', dGraph.results.d?.signal?.samples.length === 4000);
 
 console.log('block chord keys:');
 const expectedKeys: Record<string, string> = {
@@ -1816,6 +1903,7 @@ const expectedKeys: Record<string, string> = {
   lowpassFilter: 'l',
   noiseSource: 'a',
   delay: 'd',
+  analyticSignal: 'b',
 };
 for (const [type, key] of Object.entries(expectedKeys)) {
   check(`key '${key}' on ${type}`, getBlock(type)?.key === key);
@@ -1915,6 +2003,435 @@ const wrongSink = evaluate(
   ctx,
 );
 check('spectrogram into a freq port errors', (wrongSink.errors.sink ?? '').includes('domain mismatch'));
+
+console.log('complex signal layout + sources:');
+{
+  const sineSig = evaluate(
+    [{ id: 's', type: 'sineSource', params: defaultParams('sineSource') }],
+    [],
+    ctx,
+  ).results.s.signal as Signal;
+  check('sineSource interleaves: length = 2N', sineSig.samples.length === 4000);
+  check('sineSource sample count helper = 2000', signalSampleCount(sineSig) === 2000);
+  let sineImagZero = true;
+  for (let i = 1; i < sineSig.samples.length; i += 2) if (sineSig.samples[i] !== 0) sineImagZero = false;
+  check('sineSource imaginary part is all zero', sineImagZero);
+  check('sineSource has no complex flag', sineSig.complex === undefined);
+  let sineRealOk = true;
+  for (let i = 0; i < 2000; i++) {
+    const t = i / ctx.sampleRate;
+    if (Math.abs(sineSig.samples[i * 2] - Math.sin(2 * Math.PI * 1000 * t)) > 1e-6) sineRealOk = false;
+  }
+  check('sineSource real part unchanged', sineRealOk);
+}
+
+console.log('complex add / multiply closed form:');
+{
+  const addBlock = getBlock('add')!;
+  const mulBlock = getBlock('multiply')!;
+  const a: Signal = {
+    samples: Float32Array.from([1, 2, 3, 4, 5, 6]),
+    sampleRate: ctx.sampleRate,
+    duration: 3 / ctx.sampleRate,
+    complex: true,
+  };
+  const b: Signal = {
+    samples: Float32Array.from([10, 20, 30, 40, 50, 60]),
+    sampleRate: ctx.sampleRate,
+    duration: 3 / ctx.sampleRate,
+    complex: true,
+  };
+  const sum = addBlock.process({ a, b }, {}, ctx).signal as Signal;
+  check('complex add: (1+2j)+(10+20j) etc componentwise exact', (() => {
+    const expect = [11, 22, 33, 44, 55, 66];
+    return sum.samples.length === 6 && expect.every((v, i) => sum.samples[i] === v);
+  })());
+  check('complex add sets complex flag', sum.complex === true);
+  check('complex add duration = N/Fs', sum.duration === 3 / ctx.sampleRate);
+  const prod = mulBlock.process({ a, b }, {}, ctx).signal as Signal;
+  check('complex multiply closed form exact', (() => {
+    const expect = [-30, 40, -70, 240, -110, 600];
+    return prod.samples.length === 6 && expect.every((v, i) => prod.samples[i] === v);
+  })());
+  check('complex multiply sets complex flag', prod.complex === true);
+  const realSum = addBlock.process(
+    {
+      a: { samples: Float32Array.from([1, 0, 2, 0]), sampleRate: ctx.sampleRate, duration: 2 / ctx.sampleRate },
+      b: { samples: Float32Array.from([3, 0, 4, 0]), sampleRate: ctx.sampleRate, duration: 2 / ctx.sampleRate },
+    },
+    {},
+    ctx,
+  ).signal as Signal;
+  check('real add stays flagless', realSum.complex === undefined);
+}
+
+console.log('complex gain / delay / resampler:');
+{
+  const gainBlock = getBlock('gain')!;
+  const cIn: Signal = {
+    samples: Float32Array.from([1, 2, 3, 4]),
+    sampleRate: ctx.sampleRate,
+    duration: 2 / ctx.sampleRate,
+    complex: true,
+  };
+  const gOut = gainBlock.process({ in: cIn }, { ...defaultParams('gain'), gainDb: 6 }, ctx).signal as Signal;
+  const lin = Math.pow(10, 6 / 20);
+  check('complex gain scales both components', (() => {
+    for (let i = 0; i < 4; i++) {
+      if (Math.abs(gOut.samples[i] - cIn.samples[i] * lin) > 1e-6) return false;
+    }
+    return gOut.complex === true;
+  })());
+
+  const delayBlock = getBlock('delay')!;
+  const dIn = new Float32Array(40);
+  for (let i = 0; i < 20; i++) {
+    dIn[i * 2] = i + 1;
+    dIn[i * 2 + 1] = -(i + 1);
+  }
+  const dOut = delayBlock.process(
+    { in: { samples: dIn, sampleRate: ctx.sampleRate, duration: 20 / ctx.sampleRate, complex: true } },
+    { ...defaultParams('delay'), delay: 0.01 },
+    ctx,
+  ).signal as Signal;
+  check('complex delay 0.01ms shifts pairs by 1 sample', (() => {
+    if (dOut.samples[0] !== 0 || dOut.samples[1] !== 0) return false;
+    for (let i = 1; i < 20; i++) {
+      if (dOut.samples[i * 2] !== i || dOut.samples[i * 2 + 1] !== -(i)) return false;
+    }
+    return dOut.complex === true;
+  })());
+
+  const rsBlock2 = getBlock('resampler')!;
+  const halfIn = new Float32Array(2000 * 2);
+  for (let i = 0; i < 2000; i++) {
+    halfIn[i * 2] = Math.sin(2 * Math.PI * 1000 * (i / 50000));
+    halfIn[i * 2 + 1] = Math.cos(2 * Math.PI * 250 * (i / 50000));
+  }
+  const rsOut = rsBlock2.process(
+    { signal: { samples: halfIn, sampleRate: 50000, duration: 2000 / 50000, complex: true } },
+    {},
+    ctx,
+  ).signal as Signal;
+  check('complex resampler upsamples to ctx rate', rsOut.samples.length === 8000 && rsOut.sampleRate === ctx.sampleRate && rsOut.complex === true);
+  let rsCplxErr = 0;
+  {
+    const inN = 2000;
+    const outN = 4000;
+    const scale = (inN - 1) / Math.max(1, outN - 1);
+    for (let j = 0; j < outN; j++) {
+      const pos = j * scale;
+      const i0 = Math.floor(pos);
+      const frac = pos - i0;
+      const ai = Math.min(i0, inN - 1) * 2;
+      const bi = Math.min(i0 + 1, inN - 1) * 2;
+      rsCplxErr = Math.max(
+        rsCplxErr,
+        Math.abs(rsOut.samples[j * 2] - (halfIn[ai] + (halfIn[bi] - halfIn[ai]) * frac)),
+        Math.abs(rsOut.samples[j * 2 + 1] - (halfIn[ai + 1] + (halfIn[bi + 1] - halfIn[ai + 1]) * frac)),
+      );
+    }
+  }
+  check('complex resampler interpolates both components', rsCplxErr < 1e-6, `maxErr=${rsCplxErr}`);
+}
+
+console.log('complex lowpass filter:');
+{
+  const lpBlock = getBlock('lowpassFilter')!;
+  const lpParams2 = { ...defaultParams('lowpassFilter'), cutoff: 4000, taps: 63, window: 'hann' };
+  const n = 2000;
+  const reIn = new Float32Array(n * 2);
+  const imIn = new Float32Array(n * 2);
+  const cplxIn = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) {
+    reIn[i * 2] = Math.sin(2 * Math.PI * 500 * (i / ctx.sampleRate));
+    imIn[i * 2 + 1] = Math.sin(2 * Math.PI * 20000 * (i / ctx.sampleRate));
+    cplxIn[i * 2] = reIn[i * 2];
+    cplxIn[i * 2 + 1] = imIn[i * 2 + 1];
+  }
+  const cIn: Signal = {
+    samples: cplxIn,
+    sampleRate: ctx.sampleRate,
+    duration: n / ctx.sampleRate,
+    complex: true,
+  };
+  const cOut = lpBlock.process({ in: cIn }, lpParams2, ctx).signal as Signal;
+  const reOnly: Signal = { samples: Float32Array.from(reIn), sampleRate: ctx.sampleRate, duration: n / ctx.sampleRate };
+  const imOnly: Signal = { samples: Float32Array.from(imIn), sampleRate: ctx.sampleRate, duration: n / ctx.sampleRate };
+  const reFilt = lpBlock.process({ in: reOnly }, lpParams2, ctx).signal as Signal;
+  const imFilt = lpBlock.process({ in: imOnly }, lpParams2, ctx).signal as Signal;
+  check('complex lowpass equals filtering components separately (bitwise)', (() => {
+    for (let i = 0; i < n * 2; i++) {
+      const expect = i % 2 === 0 ? reFilt.samples[i] : imFilt.samples[i];
+      if (cOut.samples[i] !== expect) return false;
+    }
+    return cOut.complex === true;
+  })());
+  let lpReDev = 0;
+  let lpImPeak = 0;
+  for (let i = 400; i < n - 400; i++) {
+    lpReDev = Math.max(lpReDev, Math.abs(cOut.samples[i * 2] - reIn[i * 2]));
+    lpImPeak = Math.max(lpImPeak, Math.abs(cOut.samples[i * 2 + 1]));
+  }
+  check('complex lowpass keeps passband real component', lpReDev < 0.05, `maxDev=${lpReDev}`);
+  check('complex lowpass attenuates stopband imag component', lpImPeak < 0.05, `peak=${lpImPeak}`);
+  const lpPass2 = lpBlock.process(
+    { in: { samples: new Float32Array([1, 2, 3, 4, 5, 6]), sampleRate: ctx.sampleRate, duration: 3e-5, complex: true } },
+    { ...defaultParams('lowpassFilter'), cutoff: 60000 },
+    ctx,
+  ).signal as Signal;
+  check('complex lowpass cutoff >= Nyquist passthrough keeps flag', (() => {
+    for (let i = 0; i < 6; i++) if (lpPass2.samples[i] !== i + 1) return false;
+    return lpPass2.complex === true;
+  })());
+}
+
+console.log('complex FFT / IFFT:');
+{
+  const fftBlock = getBlock('fft')!;
+  const ifftBlock = getBlock('ifft')!;
+  const size = 256;
+  const cSig = new Float32Array(size * 2);
+  for (let i = 0; i < size; i++) {
+    const ph = (2 * Math.PI * 10 * i) / size;
+    cSig[i * 2] = Math.cos(ph);
+    cSig[i * 2 + 1] = Math.sin(ph);
+  }
+  const spec = fftBlock.process(
+    { signal: { samples: cSig, sampleRate: ctx.sampleRate, duration: size / ctx.sampleRate, complex: true } },
+    { size: '256' },
+    ctx,
+  ).spectrum as { bins: Float32Array; fftSize: number; sampleRate: number; complex?: boolean };
+  check('complex fft sets complex flag', spec.complex === true);
+  let peakK = -1;
+  let peakMag = 0;
+  let offPeak = 0;
+  for (let k = 0; k < size; k++) {
+    const re = spec.bins[k * 2];
+    const im = spec.bins[k * 2 + 1];
+    const mag = Math.hypot(re, im) / size;
+    if (mag > peakMag) {
+      peakMag = mag;
+      peakK = k;
+    }
+    if (k !== 10 && mag > offPeak) offPeak = mag;
+  }
+  check('complex exponential lands on positive bin 10 only', peakK === 10 && Math.abs(peakMag - 1) < 1e-3 && offPeak < 1e-3, `peakK=${peakK} mag=${peakMag} off=${offPeak}`);
+  const back = ifftBlock.process({ spectrum: spec }, {}, ctx).signal as Signal;
+  check('complex fft->ifft round-trips exact complex samples', (() => {
+    if (back.complex !== true) return false;
+    for (let i = 0; i < size * 2; i++) {
+      if (Math.abs(back.samples[i] - cSig[i]) > 1e-4) return false;
+    }
+    return true;
+  })());
+
+  const bins = new Float32Array(size * 2);
+  bins[60] = 3;
+  bins[61] = -4;
+  bins[400] = 1;
+  bins[401] = 2;
+  const rtSig = ifftBlock.process(
+    { spectrum: { bins, fftSize: size, sampleRate: ctx.sampleRate, complex: true } },
+    {},
+    ctx,
+  ).signal as Signal;
+  let rtCplxErr = 0;
+  for (let s = 0; s < size; s++) {
+    let sr = 0;
+    let si = 0;
+    for (let k = 0; k < size; k++) {
+      const ang = (2 * Math.PI * k * s) / size;
+      sr += bins[k * 2] * Math.cos(ang) - bins[k * 2 + 1] * Math.sin(ang);
+      si += bins[k * 2] * Math.sin(ang) + bins[k * 2 + 1] * Math.cos(ang);
+    }
+    rtCplxErr = Math.max(rtCplxErr, Math.abs(rtSig.samples[s * 2] - sr / size), Math.abs(rtSig.samples[s * 2 + 1] - si / size));
+  }
+  check('ifft of crafted complex bins matches naive IDFT/N', rtCplxErr < 1e-5, `maxErr=${rtCplxErr}`);
+  check('ifft propagates complex flag', rtSig.complex === true);
+  const realSpec = fftBlock.process(
+    {
+      signal: {
+        samples: Float32Array.from([1, 0, 0, 0, 0, 0, 0, 0]),
+        sampleRate: ctx.sampleRate,
+        duration: 4 / ctx.sampleRate,
+      },
+    },
+    { size: '256' },
+    ctx,
+  ).spectrum as { complex?: boolean };
+  check('fft of real signal leaves complex flag absent', realSpec.complex === undefined);
+}
+
+console.log('analyticSignal block:');
+{
+  check('analyticSignal registered', getBlock('analyticSignal') !== undefined);
+  const anBlock = getBlock('analyticSignal')!;
+  const dcSamples = new Float32Array(4000);
+  for (let i = 0; i < 2000; i++) dcSamples[i * 2] = 0.5;
+  const dcAn = anBlock.process(
+    { signal: { samples: dcSamples, sampleRate: ctx.sampleRate, duration: 0.02 } },
+    {},
+    ctx,
+  ).signal as Signal;
+  check('analytic DC passes exactly (real 0.5, imag 0)', (() => {
+    if (dcAn.complex !== true) return false;
+    for (let i = 0; i < 2000; i++) {
+      if (dcAn.samples[i * 2] !== 0.5 || dcAn.samples[i * 2 + 1] !== 0) return false;
+    }
+    return true;
+  })());
+  const toneSamples = new Float32Array(4000);
+  for (let i = 0; i < 2000; i++) toneSamples[i * 2] = Math.sin(2 * Math.PI * 10000 * (i / ctx.sampleRate));
+  const toneAn = anBlock.process(
+    { signal: { samples: toneSamples, sampleRate: ctx.sampleRate, duration: 0.02 } },
+    {},
+    ctx,
+  ).signal as Signal;
+  let envDev = 0;
+  let realDev = 0;
+  for (let i = 40; i < 1960; i++) {
+    const re = toneAn.samples[i * 2];
+    const im = toneAn.samples[i * 2 + 1];
+    envDev = Math.max(envDev, Math.abs(Math.hypot(re, im) - 1));
+    realDev = Math.max(realDev, Math.abs(re - toneSamples[i * 2]));
+  }
+  check('analytic tone: |analytic| ~ tone amplitude in steady state (63-tap caveat)', envDev < 0.1, `envDev=${envDev.toFixed(4)}`);
+  check('analytic tone: real part preserved in steady state', realDev < 0.02, `realDev=${realDev.toFixed(4)}`);
+  check('analytic tone: first sample real finite (edge caveat)', Number.isFinite(toneAn.samples[0]));
+  check('analytic output carries complex flag', toneAn.complex === true);
+  const cPassthrough = new Float32Array([1, 2, 3, 4, 5, 6]);
+  const anC = anBlock.process(
+    { signal: { samples: cPassthrough, sampleRate: ctx.sampleRate, duration: 3 / ctx.sampleRate, complex: true } },
+    {},
+    ctx,
+  ).signal as Signal;
+  check('analytic complex input is exact passthrough copy', (() => {
+    for (let i = 0; i < 6; i++) if (anC.samples[i] !== cPassthrough[i]) return false;
+    return anC.complex === true && anC.samples !== cPassthrough;
+  })());
+  const anPartial = anBlock.process({}, {}, ctx);
+  check('analytic missing input returns {}', Object.keys(anPartial).length === 0);
+  let signErr = 0;
+  for (let i = 40; i < 1960; i++) {
+    const target = -Math.cos(2 * Math.PI * 10000 * (i / ctx.sampleRate));
+    signErr = Math.max(signErr, Math.abs(toneAn.samples[i * 2 + 1] - target));
+  }
+  check('analytic textbook sign: imag ~ -cos for sin input (z = x + jH)', signErr < 0.1, `signErr=${signErr.toFixed(4)}`);
+  const segStart = 512;
+  const segLen = 1024;
+  const seg = new Float32Array(segLen * 2);
+  for (let i = 0; i < segLen; i++) {
+    seg[i * 2] = toneAn.samples[(segStart + i) * 2];
+    seg[i * 2 + 1] = toneAn.samples[(segStart + i) * 2 + 1];
+  }
+  fftInPlace(seg, -1);
+  const toneBin = Math.round((10000 / ctx.sampleRate) * segLen);
+  let posPeak = 0;
+  let negPeak = 0;
+  for (let k = toneBin - 3; k <= toneBin + 3; k++) posPeak = Math.max(posPeak, Math.hypot(seg[k * 2], seg[k * 2 + 1]));
+  for (let k = segLen - toneBin - 3; k <= segLen - toneBin + 3; k++) negPeak = Math.max(negPeak, Math.hypot(seg[k * 2], seg[k * 2 + 1]));
+  check('analytic one-sided: positive bin dominates mirrored negative bin', posPeak > 10 * negPeak, `pos=${posPeak.toFixed(1)} neg=${negPeak.toFixed(1)}`);
+}
+
+console.log('complex awgn / phase noise:');
+{
+  const awgnBlock = getBlock('awgn')!;
+  const noiseBlock = getBlock('noiseSource')!;
+  const pnBlock = getBlock('phaseNoise')!;
+  const sigma = 0.3;
+  const zeroReal: Signal = { samples: new Float32Array(4000), sampleRate: ctx.sampleRate, duration: 0.02 };
+  const awgnZero = awgnBlock.process({ in: zeroReal }, { ...defaultParams('awgn'), sigma, seed: 1 }, ctx).signal as Signal;
+  const noiseRef = noiseBlock.process({}, { ...defaultParams('noiseSource'), sigma, seed: 1 }, ctx).signal as Signal;
+  check('AGENTS invariant: awgn(seed 1) on zeros == noiseSource(seed 1) sample-wise', (() => {
+    for (let i = 0; i < 4000; i++) if (awgnZero.samples[i] !== noiseRef.samples[i]) return false;
+    return true;
+  })());
+  check('awgn real input stays flagless', awgnZero.complex === undefined);
+
+  const n = 500;
+  const cIn = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) {
+    cIn[i * 2] = Math.cos(2 * Math.PI * 1000 * (i / ctx.sampleRate));
+    cIn[i * 2 + 1] = Math.sin(2 * Math.PI * 1000 * (i / ctx.sampleRate));
+  }
+  const cSig: Signal = { samples: cIn, sampleRate: ctx.sampleRate, duration: n / ctx.sampleRate, complex: true };
+  const rand = mulberry32(7);
+  const expect = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) {
+    const [g0, g1] = gaussPair(rand);
+    expect[i * 2] = cIn[i * 2] + sigma * g0;
+    expect[i * 2 + 1] = cIn[i * 2 + 1] + sigma * g1;
+  }
+  const awgnC = awgnBlock.process({ in: cSig }, { ...defaultParams('awgn'), sigma, seed: 7 }, ctx).signal as Signal;
+  check('complex awgn adds independent sigma*g per component (PRNG order exact)', (() => {
+    for (let i = 0; i < n * 2; i++) if (awgnC.samples[i] !== expect[i]) return false;
+    return awgnC.complex === true;
+  })());
+  const awgnC0 = awgnBlock.process({ in: cSig }, { ...defaultParams('awgn'), sigma: 0, seed: 7 }, ctx).signal as Signal;
+  check('complex awgn sigma 0 passthrough keeps flag', (() => {
+    for (let i = 0; i < n * 2; i++) if (awgnC0.samples[i] !== cIn[i]) return false;
+    return awgnC0.complex === true;
+  })());
+
+  const pnC = pnBlock.process({ in: cSig }, { ...defaultParams('phaseNoise'), sigma: 0.05, seed: 3 }, ctx).signal as Signal;
+  check('complex phase noise first sample untouched', pnC.samples[0] === cIn[0] && pnC.samples[1] === cIn[1]);
+  check('complex phase noise keeps unit magnitude at small sigma', (() => {
+    for (let i = 0; i < n; i++) {
+      if (Math.abs(Math.hypot(pnC.samples[i * 2], pnC.samples[i * 2 + 1]) - 1) > 0.05) return false;
+    }
+    return pnC.complex === true;
+  })());
+  const pnC2 = pnBlock.process({ in: cSig }, { ...defaultParams('phaseNoise'), sigma: 0.05, seed: 3 }, ctx).signal as Signal;
+  check('complex phase noise deterministic', (() => {
+    for (let i = 0; i < n * 2; i++) if (pnC.samples[i] !== pnC2.samples[i]) return false;
+    return true;
+  })());
+  let pnCRotated = false;
+  for (let i = 2; i < n * 2; i++) if (pnC.samples[i] !== cIn[i]) pnCRotated = true;
+  check('complex phase noise actually rotates (imag moves)', pnCRotated);
+  const pnC0 = pnBlock.process({ in: cSig }, { ...defaultParams('phaseNoise'), sigma: 0, seed: 3 }, ctx).signal as Signal;
+  check('complex phase noise sigma 0 passthrough keeps flag', (() => {
+    for (let i = 0; i < n * 2; i++) if (pnC0.samples[i] !== cIn[i]) return false;
+    return pnC0.complex === true;
+  })());
+
+  const dcC = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) dcC[i * 2] = 0.5;
+  const pnDC = pnBlock.process(
+    { in: { samples: dcC, sampleRate: ctx.sampleRate, duration: n / ctx.sampleRate, complex: true } },
+    { ...defaultParams('phaseNoise'), sigma: 5, seed: 3 },
+    ctx,
+  ).signal as Signal;
+  let dcDev = 0;
+  for (let i = 0; i < n * 2; i++) dcDev = Math.max(dcDev, Math.abs(pnDC.samples[i] - dcC[i]));
+  check('complex phase noise passes pure DC exactly (mean excluded)', dcDev === 0, `maxDev=${dcDev}`);
+}
+
+console.log('complex stft flag:');
+{
+  const stftBlock = getBlock('stft')!;
+  const cSig = new Float32Array(2000 * 2);
+  for (let i = 0; i < 2000; i++) {
+    cSig[i * 2] = Math.cos(2 * Math.PI * 1000 * (i / ctx.sampleRate));
+    cSig[i * 2 + 1] = Math.sin(2 * Math.PI * 1000 * (i / ctx.sampleRate));
+  }
+  const sg = stftBlock.process(
+    { signal: { samples: cSig, sampleRate: ctx.sampleRate, duration: 0.02, complex: true } },
+    defaultParams('stft'),
+    ctx,
+  ).spectrogram as { frames: Float32Array[]; complex?: boolean };
+  check('complex stft sets complex flag', sg.complex === true);
+  check('complex stft frame count unchanged (28)', sg.frames.length === 28);
+  const rSig = new Float32Array(2000 * 2);
+  for (let i = 0; i < 2000; i++) rSig[i * 2] = Math.sin(2 * Math.PI * 1000 * (i / ctx.sampleRate));
+  const sgR = stftBlock.process(
+    { signal: { samples: rSig, sampleRate: ctx.sampleRate, duration: 0.02 } },
+    defaultParams('stft'),
+    ctx,
+  ).spectrogram as { complex?: boolean };
+  check('real stft leaves complex flag absent', sgR.complex === undefined);
+}
 
 console.log('history:');
 const histDoc = (id: string): PersistedDoc => ({

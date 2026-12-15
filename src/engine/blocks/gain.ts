@@ -27,7 +27,7 @@ const gain: BlockDef = {
     for (let i = 0; i < n; i++) {
       samples[i] = input.samples[i] * g;
     }
-    return { signal: { samples, sampleRate: input.sampleRate, duration: n / input.sampleRate } };
+    return { signal: { samples, sampleRate: input.sampleRate, duration: (n >> 1) / input.sampleRate, complex: input.complex } };
   },
 };
 

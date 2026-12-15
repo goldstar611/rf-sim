@@ -5,6 +5,7 @@ import './fmModulator';
 import './noiseSource';
 import './resampler';
 import './add';
+import './analyticSignal';
 import './gain';
 import './lowpassFilter';
 import './delay';

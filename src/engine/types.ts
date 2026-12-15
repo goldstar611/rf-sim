@@ -2,12 +2,14 @@ export interface Signal {
   samples: Float32Array;
   sampleRate: number;
   duration: number;
+  complex?: boolean;
 }
 
 export interface Spectrum {
   bins: Float32Array;
   fftSize: number;
   sampleRate: number;
+  complex?: boolean;
 }
 
 export interface Spectrogram {
@@ -15,6 +17,7 @@ export interface Spectrogram {
   fftSize: number;
   sampleRate: number;
   hopSize: number;
+  complex?: boolean;
 }
 
 export type SignalDomain = 'time' | 'freq' | 'spectrogram';
@@ -31,6 +34,10 @@ export function isSpectrogram(sig: EdgeSignal | undefined): sig is Spectrogram {
 
 export function isSignal(sig: EdgeSignal | undefined): sig is Signal {
   return sig !== undefined && 'samples' in sig;
+}
+
+export function signalSampleCount(sig: Signal): number {
+  return sig.samples.length >> 1;
 }
 
 export function signalDomain(sig: EdgeSignal | undefined): SignalDomain | undefined {

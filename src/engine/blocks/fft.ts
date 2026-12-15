@@ -55,15 +55,18 @@ const fft: BlockDef = {
     const size = fftSize(params);
     const reim = new Float32Array(size * 2);
     const samples = sig.samples;
-    const n = Math.min(size, samples.length);
+    const n = Math.min(size, samples.length >> 1);
     const w = normalizedWindowSamples(params.window, n);
     if (w) {
-      for (let i = 0; i < n; i++) reim[i * 2] = samples[i] * w[i];
+      for (let i = 0; i < n; i++) {
+        reim[i * 2] = samples[i * 2] * w[i];
+        reim[i * 2 + 1] = samples[i * 2 + 1] * w[i];
+      }
     } else {
-      for (let i = 0; i < n; i++) reim[i * 2] = samples[i];
+      for (let i = 0; i < n * 2; i++) reim[i] = samples[i];
     }
     fftInPlace(reim, -1);
-    return { spectrum: { bins: reim, fftSize: size, sampleRate: sig.sampleRate } };
+    return { spectrum: { bins: reim, fftSize: size, sampleRate: sig.sampleRate, complex: sig.complex } };
   },
 };
 

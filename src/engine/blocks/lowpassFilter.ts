@@ -73,24 +73,30 @@ const lowpassFilter: BlockDef = {
   ): Record<string, EdgeSignal | undefined> {
     const input = inputs.in;
     if (!input || !isSignal(input)) return {};
-    const n = input.samples.length;
+    const floats = input.samples.length;
+    const n = floats >> 1;
     const cutoff = num(params, 'cutoff', 4000);
     if (cutoff >= input.sampleRate / 2) {
-      return { signal: { samples: new Float32Array(input.samples), sampleRate: input.sampleRate, duration: n / input.sampleRate } };
+      return { signal: { samples: new Float32Array(input.samples), sampleRate: input.sampleRate, duration: n / input.sampleRate, complex: input.complex } };
     }
     const taps = tapsOf(params);
     const h = designTaps(cutoff, input.sampleRate, taps, windowOf(params, taps));
     const m = (taps - 1) / 2;
-    const samples = new Float32Array(n);
+    const samples = new Float32Array(floats);
     for (let i = 0; i < n; i++) {
-      let acc = 0;
+      let accRe = 0;
+      let accIm = 0;
       for (let k = 0; k < taps; k++) {
         const j = i + m - k;
-        if (j >= 0 && j < n) acc += h[k] * input.samples[j];
+        if (j >= 0 && j < n) {
+          accRe += h[k] * input.samples[j * 2];
+          accIm += h[k] * input.samples[j * 2 + 1];
+        }
       }
-      samples[i] = acc;
+      samples[i * 2] = accRe;
+      samples[i * 2 + 1] = accIm;
     }
-    return { signal: { samples, sampleRate: input.sampleRate, duration: n / input.sampleRate } };
+    return { signal: { samples, sampleRate: input.sampleRate, duration: n / input.sampleRate, complex: input.complex } };
   },
 };
 

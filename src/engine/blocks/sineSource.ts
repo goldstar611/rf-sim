@@ -23,11 +23,11 @@ const sineSource: BlockDef = {
     const amp = num(params, 'amplitude', 1);
     const phaseDeg = num(params, 'phase', 0);
     const n = Math.max(1, Math.round(ctx.sampleRate * ctx.duration));
-    const samples = new Float32Array(n);
+    const samples = new Float32Array(n * 2);
     const w = (2 * Math.PI * freq) / ctx.sampleRate;
     const phase = (phaseDeg * Math.PI) / 180;
     for (let i = 0; i < n; i++) {
-      samples[i] = amp * Math.sin(w * i + phase);
+      samples[i * 2] = amp * Math.sin(w * i + phase);
     }
     return { signal: { samples, sampleRate: ctx.sampleRate, duration: n / ctx.sampleRate } };
   },

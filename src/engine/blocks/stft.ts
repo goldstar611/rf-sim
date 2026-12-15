@@ -68,24 +68,28 @@ const stft: BlockDef = {
     const size = fftSize(params);
     const hop = Math.max(1, Math.floor(size / hopDivisor(params)));
     const samples = sig.samples;
+    const nSamples = samples.length >> 1;
     const frameCount =
-      samples.length < size ? 1 : Math.floor((samples.length - size) / hop) + 1;
-    const win = normalizedWindowSamples(params.window, Math.min(size, samples.length));
+      nSamples < size ? 1 : Math.floor((nSamples - size) / hop) + 1;
+    const win = normalizedWindowSamples(params.window, Math.min(size, nSamples));
     const frames: Float32Array[] = [];
     for (let f = 0; f < frameCount; f++) {
       const start = f * hop;
       const reim = new Float32Array(size * 2);
-      const n = Math.min(size, samples.length - start);
+      const n = Math.min(size, nSamples - start);
       if (win) {
-        for (let i = 0; i < n; i++) reim[i * 2] = samples[start + i] * win[i];
+        for (let i = 0; i < n; i++) {
+          reim[i * 2] = samples[(start + i) * 2] * win[i];
+          reim[i * 2 + 1] = samples[(start + i) * 2 + 1] * win[i];
+        }
       } else {
-        for (let i = 0; i < n; i++) reim[i * 2] = samples[start + i];
+        for (let i = 0; i < n * 2; i++) reim[i] = samples[start * 2 + i];
       }
       fftInPlace(reim, -1);
       frames.push(reim);
     }
     return {
-      spectrogram: { frames, fftSize: size, sampleRate: sig.sampleRate, hopSize: hop },
+      spectrogram: { frames, fftSize: size, sampleRate: sig.sampleRate, hopSize: hop, complex: sig.complex },
     };
   },
 };

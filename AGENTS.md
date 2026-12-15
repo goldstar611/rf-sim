@@ -72,9 +72,11 @@ npm run test:e2e    # Playwright browser tests (tests/e2e.spec.ts; auto-starts v
 - There is no test framework; both scripts are hand-rolled assertion suites
   with `check()` + non-zero exit on failure. Plain `node` fails on the
   extensionless imports, so both run through `npx -y tsx`.
-- `scripts/smoke.ts` (266 checks) asserts engine correctness (AM math vs
+- `scripts/smoke.ts` (316 checks) asserts engine correctness (AM math vs
   closed-form reference, cycle detection, partial graphs, FFT/STFT peaks and
-  round-trips, domain mismatch, FFT vs naive-DFT reference, evaluate
+  round-trips, domain mismatch, FFT vs naive-DFT reference, complex
+  add/multiply closed forms, complex FFT/IFFT round-trip, analytic signal,
+  complex lowpass/delay/awgn/resampler/phaseNoise paths, evaluate
   robustness: edge handling, exception containment, last-wins, determinism)
   plus persistence (`parseDoc` / `maxIdCounter`, settings clamping,
   `writeDoc` quota errors) and pure history helpers.
@@ -97,6 +99,8 @@ src/engine/        pure DSP core (no React, no DOM)
   params.ts        shared num() param-coercion helper (used by blocks)
   fft.ts           in-place iterative radix-2 FFT (interleaved re/im pairs)
   windows.ts       shared Hann / Blackman-Harris window samples
+  hilbert.ts       shared 63-tap Hann-windowed discrete Hilbert kernel
+                   (reflect padding) for analyticSignal + phaseNoise
   evaluate.ts      topological evaluation of node/edge lists
   blocks/          block implementations, self-register on import
     sineSource.ts, amModulator.ts, resampler.ts, timeGraph.ts,
@@ -110,9 +114,12 @@ src/components/
   BlockNode.tsx    custom node renderer (handles, name field, params or plot)
   Knob.tsx         draggable SVG knob (log/linear, step, shift=fine, dblclick=reset)
   ParamControls.tsx knob/number/select/checkbox widgets from ParamDef
-  TimePlot.tsx     canvas waveform with pan/zoom/autoscale
-   FrequencyPlot.tsx canvas spectrum (dB magnitude, autoscale toggle; wheel zoom + drag pan when off)
-   WaterfallPlot.tsx canvas spectrogram (time × frequency × dB, autoscale/pan/zoom)
+   TimePlot.tsx     canvas waveform (real cyan; complex adds a magenta imag
+                   trace + I/Q legend) with pan/zoom/autoscale
+   FrequencyPlot.tsx canvas spectrum (dB magnitude, autoscale toggle; wheel
+                   zoom + drag pan when off; 0…Fs band for complex spectra)
+   WaterfallPlot.tsx canvas spectrogram (time × frequency × dB, autoscale/
+                   pan/zoom; full 0…Fs band for complex spectrograms)
   Toolbar.tsx      File/Edit menus + Wire button + per-category add-block dropdowns + Fs/duration
   keyboard.ts      shared isEditableTarget helper (App.tsx + Toolbar.tsx keydown guards)
   Toast.tsx        transient error/warning toast (store-driven, auto-dismiss ~4.5s)
@@ -127,15 +134,23 @@ sinks/plots.
 ## Engine contract
 
 - Three signal domains. `Signal` (time) = `{ samples: Float32Array, sampleRate,
-  duration }`; `duration` always equals the actual sample span
-  (`samples.length / sampleRate`), not the requested ctx duration. `Spectrum`
+  duration }` where `samples` is **interleaved re/im pairs** (length `2N`,
+  sample i real at `[2i]`, imaginary at `[2i+1]` — same layout as
+  `Spectrum.bins`); `duration` always equals the actual sample span
+  (`(samples.length / 2) / sampleRate`), not the requested ctx duration.
+  `signalSampleCount(sig)` returns N. `Signal`, `Spectrum`, and `Spectrogram`
+  carry an optional `complex?: boolean` flag set by producers (`analyticSignal`,
+  `fft`/`stft` propagation, complex-input paths of `awgn`/`phaseNoise`, …);
+  absent/false means real (imag components are exactly zero). `Spectrum`
   (freq) = `{ bins: Float32Array, fftSize, sampleRate }` where `bins` is
   interleaved re/im pairs (length `2 * fftSize`, bin k at `[2k], [2k+1]`).
   `Spectrogram` (spectrogram) = `{ frames: Float32Array[], fftSize, sampleRate,
   hopSize }`, one interleaved re/im frame per time step (same bin layout as
   `Spectrum`). Edge payloads are `EdgeSignal = Signal | Spectrum |
   Spectrogram`; narrow with `isSignal()` / `isSpectrum()` / `isSpectrogram()`
-  (all accept `undefined`), or classify with `signalDomain()`.
+  (all accept `undefined`), or classify with `signalDomain()`. Complexity is a
+  property of the payload, **not** a port domain — time ports accept real and
+  complex signals alike.
 - `BlockDef.process(inputs, params, ctx) -> Record<string, EdgeSignal | undefined>`.
   Must be pure/synchronous. Return `{}` when required inputs are missing
   (partial graphs are legal, not errors).
@@ -191,22 +206,27 @@ message product; μ=1, normalize off gives the unity product
 | `add`         | Add          | `utility`  | in A, in B (time)  | signal  | –                                                                 |
 | `multiply`    | Multiply     | `utility`  | in A, in B (time)  | signal  | –                                                                 |
 | `gain`        | Gain         | `utility`  | in (time)          | signal  | gainDb (knob −60…+60 dB, step 0.5) — linear factor 10^(dB/20)     |
+| `analyticSignal` | Analytic Signal | `utility` | signal (time)   | signal  | – (real → complex via Hilbert transform; complex input passes through) |
 | `lowpassFilter` | Lowpass Filter | `filter` | in (time)        | signal  | cutoff (knob 50–25000 Hz, log, default 4000), taps (knob 7–127 odd, default 31), window (select rectangular/hann/blackmanHarris, default hann) |
 | `delay`       | Delay         | `channel`  | in (time)          | signal  | delay (knob 0–50 ms, step 0.1, default 1) — D = round(ms/1000·Fs) sample delay |
 | `awgn`        | AWGN Channel  | `channel`  | in (time)          | signal  | sigma (knob 0–2 V, step 0.01, default 0.3), seed (number, integer step 1, default 1) |
 | `phaseNoise`  | Phase Noise   | `channel`  | in (time)          | signal  | sigma (knob 0–45°, step 0.5, default 1), seed (number, integer step 1, default 1) |
 
 `squareSource` duty uses the `frac < duty` convention: duty 0 outputs all
-−amp, duty 100 all +amp — the DC level inverts between the extremes.
+−amp, duty 100 all +amp — the DC level inverts between the extremes. Both
+sources (and `noiseSource`) emit **real** signals: imaginary components are
+exactly zero and no `complex` flag is set.
 
 The `add` block sums two time-domain signals sample-wise (same convention as
 other multi-input blocks: output length is the shorter of the two inputs,
 output rate/duration follow input A). It returns `{}` until both inputs are
 connected (partial graphs are legal, not errors) — so summing 3+ signals means
-chaining two `add` blocks. The `multiply` block is the sample-wise product
-with the same length/rate/partial conventions (e.g. for coherent DSB-SC
-detection ahead of a future lowpass filter); `gain` applies a linear factor
-`10^(gainDb/20)` to its single input.
+chaining two `add` blocks. The `multiply` block is the sample-wise **complex**
+product `(ar·br − ai·bi) + j(ar·bi + ai·br)` with the same length/rate/partial
+conventions (e.g. for coherent DSB-SC detection ahead of a future lowpass
+filter); `gain` applies a linear factor `10^(gainDb/20)` to both components of
+its single input. `add`/`multiply`/`gain` set the output `complex` flag when
+any input is complex; real inputs keep it absent.
 
 `lowpassFilter` is a windowed-sinc FIR: taps `h[k] = 2·fc/Fs·sinc(2·fc/Fs·(k−M))·w[k]`
 normalized to unity DC gain (Σh = 1), convolved **centered** ('same', zero
@@ -217,7 +237,24 @@ the transition *center*: measured gain **at** `fc` is 0.5 (−6 dB) for all
 windows/taps, and the −3 dB point sits near 0.9·`fc` (standard windowed-sinc
 property). `cutoff ≥ Nyquist` short-circuits to a passthrough copy. `taps` is
 forced odd within 7–127 (even rounds up); unknown `window` values fall back
-to rectangular (same pattern as `fft`).
+to rectangular (same pattern as `fft`). On complex input the same taps are
+applied to the real and imaginary components independently (a linear FIR is
+componentwise; bitwise equal to filtering the components separately).
+
+`analyticSignal` converts a real input to its analytic signal
+`z = x + j·H(x)` using the shared 63-tap Hann-windowed discrete Hilbert
+kernel (`src/engine/hilbert.ts`, reflect padding — the same kernel
+`phaseNoise` uses): the mean is excluded from the Hilbert input and added
+back to the real part (pure DC passes through exactly, imag exactly zero),
+the kernel result is **negated** in this block (the shared kernel is applied
+correlation-style and thus yields `−H(x)` — `phaseNoise` consumes it raw to
+preserve legacy rotation direction, while `analyticSignal` negates so the
+output is the textbook positive-frequency analytic signal; a tone's FFT
+energy lands in the positive-frequency half), and the output carries
+`complex: true`. Complex input (or inputs shorter
+than 2 samples, where the 63-tap estimate is meaningless) short-circuits to
+an exact passthrough copy. Edge caveat: reflect padding makes the first/last
+~(taps−1)/2 samples of the imaginary part deviate from ideal quadrature.
 
 `awgn` adds per-sample white Gaussian noise `y = x + σ·g[n]` to its input
 (Box-Muller over a seeded mulberry32 — the same PRNG/pairing as
@@ -225,20 +262,31 @@ to rectangular (same pattern as `fft`).
 `noiseSource(seed 1)` sequence added sample-wise). σ is the noise standard
 deviation per sample in volts; sigma 0 short-circuits to an exact
 passthrough copy (no PRNG work). Deterministic per seed; output length/
-rate/duration follow the input. Preview-grade: per-sample σ, so SNR depends
+rate/duration follow the input. **Per-component convention:** for real
+inputs the noise lands on the real component only and the PRNG call order
+is bit-identical to `noiseSource` (the AGENTS invariant above); for complex
+inputs (`complex: true`) each sample gets an independent σ·g on the real
+and the imaginary component (one gauss pair per sample), and the output
+keeps `complex: true`. Preview-grade: per-sample σ, so SNR depends
 on the signal power (no dB/SNR param yet).
 
 `phaseNoise` applies a Wiener (random-walk) phase process,
 `φ[n] = φ[n−1] + σ·g[n]` with σ from the knob in degrees (converted to
-radians) and `φ[0] = 0` — the first sample is always untouched. It rotates
-the analytic signal of the input: a fixed 63-tap Hann-windowed discrete
-Hilbert transformer (same centered 'same'-convolution pattern as
-`lowpassFilter`, but with **reflect padding** at the buffer edges so DC and
-periodic-ish signals do not wobble at the boundaries) builds the imaginary
-part, the signal mean is excluded from rotation and added back (pure DC
-passes through exactly), and the output is the real part of
-`z[n]·e^{jφ[n]}`. sigma 0 or inputs shorter than 2 samples short-circuit to
-an exact passthrough copy. Preview-grade: the walk drifts unboundedly over
+radians) and `φ[0] = 0` — the first sample is always untouched. For a
+**complex** input the complex mean is excluded from rotation and added back
+unrotated (pure DC passes through exactly, mirroring the real-path
+convention), then the signal rotates directly, `z[n]·e^{jφ[n]}` (no
+Hilbert step; output keeps `complex: true`). For a **real** input it
+rotates the analytic signal: a fixed 63-tap Hann-windowed discrete Hilbert
+transformer (same centered 'same'-convolution pattern as `lowpassFilter`,
+but with **reflect padding** at the buffer edges so DC and periodic-ish
+signals do not wobble at the boundaries — shared module
+`src/engine/hilbert.ts`) builds the imaginary part, the signal mean is
+excluded from rotation and added back (pure DC passes through exactly),
+and the output is the real part of `z[n]·e^{jφ[n]}` (real-only, imag
+exactly zero — byte-identical to the pre-complex-refactor behavior).
+sigma 0 or inputs shorter than 2 samples short-circuit to an exact
+passthrough copy. Preview-grade: the walk drifts unboundedly over
 long windows (variance grows ∝ time), and accuracy degrades near DC/Nyquist
 where the 63-tap Hilbert estimate is weak (non-tone signals wobble
 slightly).
@@ -275,10 +323,17 @@ symmetric Hann at n=2 sums to zero (coherent-gain division would divide by
 zero), and Blackman-Harris at n=2 degenerates to ~6e-5 gain.
 Invalid/unknown `window` values fall back to rectangular (same pattern as
 `size`).
-Invalid `size` values fall back to 1024. `ifft` returns the real part scaled
-by 1/N. Display is 0…Fs/2 only (no fftshift); that is lossless for real
-signals (conjugate symmetry) but fftshift + a complex (I/Q) time domain are
-required before OFDM-style complex signals make sense.
+Invalid `size` values fall back to 1024. The `fft` block packs the input's
+interleaved re/im pairs straight into the bins buffer (the time and freq
+layouts are identical — no packing step), applies the real window to **both**
+components, and propagates the input's `complex` flag onto the `Spectrum`;
+a complex input is transformed without any conjugate-symmetry assumption.
+`ifft` returns the **full complex** time signal (both components) scaled by
+1/N, with the spectrum's `complex` flag (real spectrum → real signal with
+zero imag and flag absent). Display is 0…Fs/2 for real spectra and the full
+0…Fs band for complex spectra (no fftshift); the 0…Fs/2 view is lossless for
+real signals (conjugate symmetry), while complex (I/Q) spectra need the full
+band — OFDM-style signals arrive via `analyticSignal`/complex sources.
 
 The `stft` block emits a `Spectrogram`: `hop = size / hopDivisor` with divisor
 2/4/8 (default 4), and the frame count is `floor((N − size) / hop) + 1`
@@ -286,7 +341,9 @@ The `stft` block emits a `Spectrogram`: `hop = size / hopDivisor` with divisor
 FFT of `size` samples starting at `f * hop`, windowed over the *actual* frame
 length before zero-padding and divided by the window's coherent gain, so
 bin-centered tone magnitudes stay calibrated (bins hold A·size/2; the
-waterfall displays |bin|/size → A/2). Inputs shorter than
+waterfall displays |bin|/size → A/2). The window is real and applies to both
+components of a complex input; the input's `complex` flag is propagated onto
+the `Spectrogram`. Inputs shorter than
 3 samples skip windowing (same rectangular fallback as the `fft` block).
 Invalid `size` falls back to 256, invalid `window` to rectangular, invalid
 `hop` to 1/4.
@@ -367,7 +424,7 @@ the chord letter in every label is underlined + accent-colored
 letter badge fallback when the letter isn't in the label. Current chords:
 `s s` sine, `s q` square, `m a` AM, `u r` resampler, `u a` add, `u f` FFT,
 `u i` IFFT, `u t` STFT, `g t` time graph, `g f` freq graph, `g w` waterfall,
-`u m` multiply, `u g` gain,
+ `u m` multiply, `u g` gain, `u b` analytic signal,
 `f l` lowpass filter (first `filter`-category block; category accent red),
 `n a` noise (first `noise`-category block; category accent green),
 `c d` delay, `c a` AWGN, `c p` phase noise (`channel` category; accent
@@ -376,16 +433,25 @@ purple).
 FM convention: the block **regenerates** the carrier from the input signal —
 it estimates tone frequency (zero-crossing count over the window, including
 the final interval (n−1, n) via periodic extension), amplitude (√2·RMS of
-the samples), and initial phase (two-sample atan2 solve against
-samples[0]/samples[1]), then emits
+the real part), and initial phase (two-sample atan2 solve against the real
+parts of samples[0]/samples[1]), then emits
 `y = A·sin(2π·f_c·t + φ₀ + 2π·k_f·∫m dt)` with a trapezoidal message
-integral. For integer-cycle carriers (integer cycles per window) the
+integral (real part of the message). For **complex carriers**
+(`complex: true`) tone estimation reads the real part only (a complex
+carrier's Q is ignored for estimation — caveat: non-analytic I/Q carriers
+degrade the estimate) and the output is the complex rotation
+`A·e^{j(2π·f_c·t + φ₀ + 2π·k_f·∫m − π/2)}` — real part identical to the real
+path, imaginary the quadrature, so feeding the `analyticSignal` block's
+output as carrier with deviation 0 reproduces it (kernel accuracy aside).
+For integer-cycle carriers (integer cycles per window) the
 estimates are exact at ALL phases and deviation 0 reproduces the carrier to
 ~1e-6; non-integer-cycle carriers get frequency error up to ±2 crossings
 (±Fs/n Hz; ±50 Hz at default Fs/duration). Inputs shorter than 2 samples
 fall back to freq 0 / phase 0 (NaN-free). Non-tone carriers (noise,
 already-modulated signals) are not meaningful inputs. Output length is the
-shorter of the two inputs, rate follows the carrier.
+shorter of the two inputs, rate follows the carrier; output is flagged
+complex iff the carrier is (real inputs reproduce the pre-complex-refactor
+output bit-identically).
 
 AWGN convention: `noiseSource` generates white Gaussian noise via the
 Box-Muller transform over a seeded mulberry32 PRNG (seeded from the integer
@@ -411,10 +477,11 @@ highpass / `f b` bandpass / `f n` notch / `f r` FIR; channel `c r` Rayleigh / `c
 phase noise shipped); sync
 `y c` carrier recovery / `y t` timing recovery / `y a` AGC / `y e`
 equalizer; graph `g c` constellation / `g e` eye diagram / `g m` meter
-(`g w` waterfall shipped); utility `u m` multiply / `u g` gain. Note:
-constellation/eye/PSK/QAM/OFDM depend on the deferred complex (I/Q)
-time-domain `Signal` variant; colored noise, filters, and channel
-impairments work on the current real-signal engine.
+( `g w` waterfall shipped); utility `u m` multiply / `u g` gain / `u b`
+analytic signal (shipped). The complex (I/Q) time-domain `Signal` layout is
+now in place (interleaved re/im + `complex` flag), so constellation/eye/
+PSK/QAM/OFDM are unblocked; colored noise, filters, and channel
+impairments work on the complex engine.
 
 ## Conventions & gotchas
 
@@ -570,8 +637,12 @@ impairments work on the current real-signal engine.
 - Do not add dependencies without checking `package.json` first; the runtime
   dependency set is intentionally tiny (react, react-dom, zustand,
   @xyflow/react).
-- `Spectrum.bins` is interleaved `[re0, im0, re1, im1, …]`. When packing a
-  real signal for `fftInPlace`, write samples to **even indices**
+- `Signal.samples` and `Spectrum.bins` are both interleaved `[re0, im0, re1,
+  im1, …]`. A **real** N-sample signal lives at the even indices only
+  (`samples[2i]` = value, `[2i+1]` = 0), so N samples occupy 2N floats. When
+  packing a real buffer for `fftInPlace`, write samples to **even indices**
   (`reim[2i] = samples[i]`); never `set()` a sample buffer straight into a
   bins buffer — it silently transforms even samples as real and odd as
   imaginary (symptom: spectral energy at 2× the expected bin, with leakage).
+  The same trap applies to time-domain code: index sample i at `[2i]`, use
+  `signalSampleCount()` for N, and never treat `samples.length` as N.

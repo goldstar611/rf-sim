@@ -26,11 +26,11 @@ const squareSource: BlockDef = {
     const phaseDeg = num(params, 'phase', 0);
     const duty = Math.min(1, Math.max(0, dutyPct / 100));
     const n = Math.max(1, Math.round(ctx.sampleRate * ctx.duration));
-    const samples = new Float32Array(n);
+    const samples = new Float32Array(n * 2);
     for (let i = 0; i < n; i++) {
       let frac = freq * i / ctx.sampleRate + phaseDeg / 360;
       frac -= Math.floor(frac);
-      samples[i] = frac < duty ? amp : -amp;
+      samples[i * 2] = frac < duty ? amp : -amp;
     }
     return { signal: { samples, sampleRate: ctx.sampleRate, duration: n / ctx.sampleRate } };
   },

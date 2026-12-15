@@ -21,10 +21,10 @@ const ifft: BlockDef = {
     const n = spec.fftSize;
     const reim = Float32Array.from(spec.bins);
     fftInPlace(reim, 1);
-    const samples = new Float32Array(n);
+    const samples = new Float32Array(n * 2);
     const scale = 1 / n;
-    for (let i = 0; i < n; i++) samples[i] = reim[i * 2] * scale;
-    return { signal: { samples, sampleRate: spec.sampleRate, duration: n / spec.sampleRate } };
+    for (let i = 0; i < n * 2; i++) samples[i] = reim[i] * scale;
+    return { signal: { samples, sampleRate: spec.sampleRate, duration: n / spec.sampleRate, complex: spec.complex } };
   },
 };
 

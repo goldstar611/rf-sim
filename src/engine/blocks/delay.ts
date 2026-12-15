@@ -20,17 +20,19 @@ const delay: BlockDef = {
   ): Record<string, EdgeSignal | undefined> {
     const input = inputs.in;
     if (!input || !isSignal(input)) return {};
-    const n = input.samples.length;
+    const floats = input.samples.length;
+    const n = floats >> 1;
     const delayMs = num(params, 'delay', 1);
     const d = Math.round((delayMs / 1000) * input.sampleRate);
     if (d <= 0) {
-      return { signal: { samples: new Float32Array(input.samples), sampleRate: input.sampleRate, duration: n / input.sampleRate } };
+      return { signal: { samples: new Float32Array(input.samples), sampleRate: input.sampleRate, duration: n / input.sampleRate, complex: input.complex } };
     }
-    const samples = new Float32Array(n);
+    const samples = new Float32Array(floats);
     for (let i = d; i < n; i++) {
-      samples[i] = input.samples[i - d];
+      samples[i * 2] = input.samples[(i - d) * 2];
+      samples[i * 2 + 1] = input.samples[(i - d) * 2 + 1];
     }
-    return { signal: { samples, sampleRate: input.sampleRate, duration: n / input.sampleRate } };
+    return { signal: { samples, sampleRate: input.sampleRate, duration: n / input.sampleRate, complex: input.complex } };
   },
 };
 
