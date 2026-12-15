@@ -40,6 +40,18 @@ export function signalSampleCount(sig: Signal): number {
   return sig.samples.length >> 1;
 }
 
+export function isComplexSignal(sig: Signal | undefined): boolean {
+  return sig?.complex === true;
+}
+
+export function isComplexSpectrum(sig: Spectrum | undefined): boolean {
+  return sig?.complex === true;
+}
+
+export function isComplexSpectrogram(sig: Spectrogram | undefined): boolean {
+  return sig?.complex === true;
+}
+
 export function signalDomain(sig: EdgeSignal | undefined): SignalDomain | undefined {
   if (!sig) return undefined;
   if (isSpectrum(sig)) return 'freq';

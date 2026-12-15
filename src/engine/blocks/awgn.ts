@@ -1,6 +1,6 @@
 import { registerBlock } from '../registry';
 import type { BlockDef, EdgeSignal, EngineContext, ParamValue } from '../types';
-import { isSignal } from '../types';
+import { isSignal, isComplexSignal } from '../types';
 import { num } from '../params';
 import { gaussPair, mulberry32 } from '../random';
 
@@ -31,7 +31,7 @@ const awgn: BlockDef = {
     const seed = Math.round(num(params, 'seed', 1));
     const rand = mulberry32(seed);
     const samples = new Float32Array(floats);
-    if (input.complex === true) {
+    if (isComplexSignal(input)) {
       for (let i = 0; i < n; i++) {
         const [g0, g1] = gaussPair(rand);
         samples[i * 2] = input.samples[i * 2] + sigma * g0;

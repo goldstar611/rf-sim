@@ -1,6 +1,6 @@
 import { registerBlock } from '../registry';
 import type { BlockDef, EdgeSignal, EngineContext, ParamValue } from '../types';
-import { isSignal } from '../types';
+import { isSignal, isComplexSignal } from '../types';
 import { num } from '../params';
 
 const amModulator: BlockDef = {
@@ -62,7 +62,7 @@ const amModulator: BlockDef = {
         samples,
         sampleRate: carrier.sampleRate,
         duration: (n >> 1) / carrier.sampleRate,
-        complex: carrier.complex === true || message.complex === true ? true : undefined,
+        complex: isComplexSignal(carrier) || isComplexSignal(message) ? true : undefined,
       },
     };
   },

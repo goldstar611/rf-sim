@@ -1,14 +1,14 @@
 import { registerBlock } from '../registry';
 import type { BlockDef, EdgeSignal, EngineContext, ParamValue } from '../types';
-import { isSignal } from '../types';
+import { isSignal, isComplexSignal } from '../types';
 import { hilbertTransform } from '../hilbert';
 
 const analyticSignal: BlockDef = {
   type: 'analyticSignal',
   label: 'Analytic Signal',
   category: 'utility',
-  key: 'b',
-  inputs: [{ key: 'signal', label: 'signal', domain: 'time' }],
+  key: 'h',
+  inputs: [{ key: 'in', label: 'in', domain: 'time' }],
   outputs: [{ key: 'signal', label: 'signal', domain: 'time' }],
   params: [],
   process(
@@ -16,11 +16,11 @@ const analyticSignal: BlockDef = {
     _params: Record<string, ParamValue>,
     _ctx: EngineContext,
   ): Record<string, EdgeSignal | undefined> {
-    const input = inputs.signal;
+    const input = inputs.in;
     if (!input || !isSignal(input)) return {};
     const floats = input.samples.length;
     const n = floats >> 1;
-    if (input.complex === true || n < 2) {
+    if (isComplexSignal(input) || n < 2) {
       return {
         signal: {
           samples: new Float32Array(input.samples),

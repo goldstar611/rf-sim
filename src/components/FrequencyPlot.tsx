@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Spectrum } from '../engine/types';
+import { isComplexSpectrum } from '../engine/types';
 import type { PersistedPlot } from '../state/persistence';
 import { useRFStore } from '../state/store';
 
@@ -33,11 +34,11 @@ function fmtFreq(v: number): string {
 }
 
 function freqExtent(spectrum: Spectrum): number {
-  return spectrum.complex === true ? spectrum.sampleRate : spectrum.sampleRate / 2;
+  return isComplexSpectrum(spectrum) ? spectrum.sampleRate : spectrum.sampleRate / 2;
 }
 
 function lastBinOf(spectrum: Spectrum): number {
-  return spectrum.complex === true ? spectrum.fftSize - 1 : spectrum.fftSize >> 1;
+  return isComplexSpectrum(spectrum) ? spectrum.fftSize - 1 : spectrum.fftSize >> 1;
 }
 
 function dbRangeOf(spectrum: Spectrum, f0: number, f1: number): { yMin: number; yMax: number } {

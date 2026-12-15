@@ -148,7 +148,9 @@ sinks/plots.
   hopSize }`, one interleaved re/im frame per time step (same bin layout as
   `Spectrum`). Edge payloads are `EdgeSignal = Signal | Spectrum |
   Spectrogram`; narrow with `isSignal()` / `isSpectrum()` / `isSpectrogram()`
-  (all accept `undefined`), or classify with `signalDomain()`. Complexity is a
+  (all accept `undefined`), or classify with `signalDomain()`; complexity
+  checks go through `isComplexSignal()` / `isComplexSpectrum()` /
+  `isComplexSpectrogram()` (all `undefined`-safe). Complexity is a
   property of the payload, **not** a port domain — time ports accept real and
   complex signals alike.
 - `BlockDef.process(inputs, params, ctx) -> Record<string, EdgeSignal | undefined>`.
@@ -206,7 +208,7 @@ message product; μ=1, normalize off gives the unity product
 | `add`         | Add          | `utility`  | in A, in B (time)  | signal  | –                                                                 |
 | `multiply`    | Multiply     | `utility`  | in A, in B (time)  | signal  | –                                                                 |
 | `gain`        | Gain         | `utility`  | in (time)          | signal  | gainDb (knob −60…+60 dB, step 0.5) — linear factor 10^(dB/20)     |
-| `analyticSignal` | Analytic Signal | `utility` | signal (time)   | signal  | – (real → complex via Hilbert transform; complex input passes through) |
+| `analyticSignal` | Analytic Signal | `utility` | in (time)          | signal  | – (real → complex via Hilbert transform; complex input passes through) |
 | `lowpassFilter` | Lowpass Filter | `filter` | in (time)        | signal  | cutoff (knob 50–25000 Hz, log, default 4000), taps (knob 7–127 odd, default 31), window (select rectangular/hann/blackmanHarris, default hann) |
 | `delay`       | Delay         | `channel`  | in (time)          | signal  | delay (knob 0–50 ms, step 0.1, default 1) — D = round(ms/1000·Fs) sample delay |
 | `awgn`        | AWGN Channel  | `channel`  | in (time)          | signal  | sigma (knob 0–2 V, step 0.01, default 0.3), seed (number, integer step 1, default 1) |
@@ -424,7 +426,7 @@ the chord letter in every label is underlined + accent-colored
 letter badge fallback when the letter isn't in the label. Current chords:
 `s s` sine, `s q` square, `m a` AM, `u r` resampler, `u a` add, `u f` FFT,
 `u i` IFFT, `u t` STFT, `g t` time graph, `g f` freq graph, `g w` waterfall,
- `u m` multiply, `u g` gain, `u b` analytic signal,
+ `u m` multiply, `u g` gain, `u h` analytic signal,
 `f l` lowpass filter (first `filter`-category block; category accent red),
 `n a` noise (first `noise`-category block; category accent green),
 `c d` delay, `c a` AWGN, `c p` phase noise (`channel` category; accent
@@ -477,7 +479,7 @@ highpass / `f b` bandpass / `f n` notch / `f r` FIR; channel `c r` Rayleigh / `c
 phase noise shipped); sync
 `y c` carrier recovery / `y t` timing recovery / `y a` AGC / `y e`
 equalizer; graph `g c` constellation / `g e` eye diagram / `g m` meter
-( `g w` waterfall shipped); utility `u m` multiply / `u g` gain / `u b`
+( `g w` waterfall shipped); utility `u m` multiply / `u g` gain / `u h`
 analytic signal (shipped). The complex (I/Q) time-domain `Signal` layout is
 now in place (interleaved re/im + `complex` flag), so constellation/eye/
 PSK/QAM/OFDM are unblocked; colored noise, filters, and channel

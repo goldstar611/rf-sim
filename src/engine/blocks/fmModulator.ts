@@ -1,6 +1,6 @@
 import { registerBlock } from '../registry';
 import type { BlockDef, EdgeSignal, EngineContext, ParamValue } from '../types';
-import { isSignal } from '../types';
+import { isSignal, isComplexSignal } from '../types';
 import { num } from '../params';
 
 function estimateTone(samples: Float32Array, n: number, sampleRate: number): { freq: number; amp: number; phase: number } {
@@ -56,7 +56,7 @@ const fmModulator: BlockDef = {
 
     const samples = new Float32Array(n);
     let integral = 0;
-    if (carrier.complex === true) {
+    if (isComplexSignal(carrier)) {
       for (let i = 0; i < ns; i++) {
         if (i > 0) integral += (h * (message.samples[(i - 1) * 2] + message.samples[i * 2])) / 2;
         const theta = 2 * Math.PI * freq * i * h + phase + 2 * Math.PI * kf * integral - Math.PI / 2;

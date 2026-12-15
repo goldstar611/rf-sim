@@ -1,6 +1,6 @@
 import { registerBlock } from '../registry';
 import type { BlockDef, EdgeSignal, EngineContext, ParamValue } from '../types';
-import { isSignal } from '../types';
+import { isSignal, isComplexSignal } from '../types';
 import { num } from '../params';
 import { gaussPair, mulberry32 } from '../random';
 import { hilbertTransform } from '../hilbert';
@@ -33,7 +33,7 @@ const phaseNoise: BlockDef = {
     const rand = mulberry32(seed);
     const sigma = (sigmaDeg * Math.PI) / 180;
     const samples = new Float32Array(floats);
-    if (input.complex === true) {
+    if (isComplexSignal(input)) {
       let meanR = 0;
       let meanI = 0;
       for (let i = 0; i < n; i++) {

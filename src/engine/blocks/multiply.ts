@@ -1,6 +1,6 @@
 import { registerBlock } from '../registry';
 import type { BlockDef, EdgeSignal, EngineContext, ParamValue } from '../types';
-import { isSignal } from '../types';
+import { isSignal, isComplexSignal } from '../types';
 
 const multiply: BlockDef = {
   type: 'multiply',
@@ -36,7 +36,7 @@ const multiply: BlockDef = {
         samples,
         sampleRate: a.sampleRate,
         duration: (n >> 1) / a.sampleRate,
-        complex: a.complex === true || b.complex === true ? true : undefined,
+        complex: isComplexSignal(a) || isComplexSignal(b) ? true : undefined,
       },
     };
   },

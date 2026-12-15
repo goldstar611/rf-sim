@@ -697,3 +697,8 @@ equivalent or A-favorable.
   n ∈ [1, 31] not ported).
 - **R4 applied** — phaseNoise complex path now excludes/re-adds the complex mean
   (pure DC passes exactly, mirroring the real path); DC-exactness check added.
+- **R5 applied** — `isComplexSignal` / `isComplexSpectrum` / `isComplexSpectrogram`
+  helpers added to `types.ts` and adopted at all block and plot call sites.
+- **R9 applied** — `analyticSignal` renamed to chord `u h` (Hilbert mnemonic) with
+  input port key `in`, matching the single-input-block convention; smoke chord map
+  and input records updated.

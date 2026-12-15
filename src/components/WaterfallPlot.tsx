@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Spectrogram } from '../engine/types';
+import { isComplexSpectrogram } from '../engine/types';
 import type { PersistedPlot } from '../state/persistence';
 import { useRFStore } from '../state/store';
 
@@ -72,7 +73,7 @@ export function WaterfallPlot({ spectrogram, width, height, state, onChange }: W
   const sr = spectrogram?.sampleRate ?? 0;
   const hop = spectrogram?.hopSize || 1;
   const tMax = Math.max(frames.length > 1 ? ((frames.length - 1) * hop) / sr : 0, hop / sr);
-  const fMax = Math.max(spectrogram?.complex === true ? sr : sr / 2, 1);
+  const fMax = Math.max(isComplexSpectrogram(spectrogram) ? sr : sr / 2, 1);
   const t0 = auto || !view ? 0 : clamp(view.start, 0, tMax);
   const t1 = auto || !view ? tMax : clamp(view.end, t0 + tMax / 500, tMax);
   const f0 = auto || !view ? 0 : clamp(view.yMin ?? 0, 0, fMax);
@@ -102,7 +103,7 @@ export function WaterfallPlot({ spectrogram, width, height, state, onChange }: W
     }
 
     const binWidth = sr / fftSize;
-    const lastBin = spectrogram.complex === true ? fftSize - 1 : fftSize >> 1;
+    const lastBin = isComplexSpectrogram(spectrogram) ? fftSize - 1 : fftSize >> 1;
     const k0 = clamp(Math.floor(f0 / binWidth), 0, lastBin);
     const k1 = clamp(Math.ceil(f1 / binWidth), k0 + 1, lastBin);
     const i0 = clamp(Math.floor((t0 * sr) / hop), 0, frames.length - 1);

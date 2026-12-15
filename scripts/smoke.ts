@@ -1903,7 +1903,7 @@ const expectedKeys: Record<string, string> = {
   lowpassFilter: 'l',
   noiseSource: 'a',
   delay: 'd',
-  analyticSignal: 'b',
+  analyticSignal: 'h',
 };
 for (const [type, key] of Object.entries(expectedKeys)) {
   check(`key '${key}' on ${type}`, getBlock(type)?.key === key);
@@ -2147,7 +2147,7 @@ console.log('complex AM / flag propagation / NaN guards:');
   for (const n of [2, 5, 31]) {
     const tiny = new Float32Array(n * 2);
     for (let i = 0; i < n; i++) tiny[i * 2] = Math.sin(2 * Math.PI * 1000 * (i / ctx.sampleRate));
-    const anOut = anB.process({ signal: { samples: tiny, sampleRate: ctx.sampleRate, duration: n / ctx.sampleRate } }, {}, ctx).signal as Signal;
+    const anOut = anB.process({ in: { samples: tiny, sampleRate: ctx.sampleRate, duration: n / ctx.sampleRate } }, {}, ctx).signal as Signal;
     const pnOut = pnB.process({ in: { samples: tiny, sampleRate: ctx.sampleRate, duration: n / ctx.sampleRate } }, { ...defaultParams('phaseNoise'), sigma: 5, seed: 1 }, ctx).signal as Signal;
     for (const out of [anOut, pnOut]) {
       for (let i = 0; i < n * 2; i++) {
@@ -2161,7 +2161,7 @@ console.log('complex AM / flag propagation / NaN guards:');
   function meanEnvelope(f0: number): number {
     const buf = new Float32Array(lowN * 2);
     for (let i = 0; i < lowN; i++) buf[i * 2] = Math.sin(2 * Math.PI * f0 * (i / ctx.sampleRate));
-    const out = anB.process({ signal: { samples: buf, sampleRate: ctx.sampleRate, duration: lowN / ctx.sampleRate } }, {}, ctx).signal as Signal;
+    const out = anB.process({ in: { samples: buf, sampleRate: ctx.sampleRate, duration: lowN / ctx.sampleRate } }, {}, ctx).signal as Signal;
     let sum = 0;
     for (let i = 100; i < lowN - 100; i++) sum += Math.hypot(out.samples[i * 2], out.samples[i * 2 + 1]);
     return sum / (lowN - 200);
@@ -2377,7 +2377,7 @@ console.log('analyticSignal block:');
   const dcSamples = new Float32Array(4000);
   for (let i = 0; i < 2000; i++) dcSamples[i * 2] = 0.5;
   const dcAn = anBlock.process(
-    { signal: { samples: dcSamples, sampleRate: ctx.sampleRate, duration: 0.02 } },
+    { in: { samples: dcSamples, sampleRate: ctx.sampleRate, duration: 0.02 } },
     {},
     ctx,
   ).signal as Signal;
@@ -2391,7 +2391,7 @@ console.log('analyticSignal block:');
   const toneSamples = new Float32Array(4000);
   for (let i = 0; i < 2000; i++) toneSamples[i * 2] = Math.sin(2 * Math.PI * 10000 * (i / ctx.sampleRate));
   const toneAn = anBlock.process(
-    { signal: { samples: toneSamples, sampleRate: ctx.sampleRate, duration: 0.02 } },
+    { in: { samples: toneSamples, sampleRate: ctx.sampleRate, duration: 0.02 } },
     {},
     ctx,
   ).signal as Signal;
@@ -2409,7 +2409,7 @@ console.log('analyticSignal block:');
   check('analytic output carries complex flag', toneAn.complex === true);
   const cPassthrough = new Float32Array([1, 2, 3, 4, 5, 6]);
   const anC = anBlock.process(
-    { signal: { samples: cPassthrough, sampleRate: ctx.sampleRate, duration: 3 / ctx.sampleRate, complex: true } },
+    { in: { samples: cPassthrough, sampleRate: ctx.sampleRate, duration: 3 / ctx.sampleRate, complex: true } },
     {},
     ctx,
   ).signal as Signal;
