@@ -94,7 +94,7 @@ npm run test:e2e    # Playwright browser tests (tests/e2e.spec.ts; auto-starts v
 
 ```
 src/engine/        pure DSP core (no React, no DOM)
-  types.ts         Signal, Spectrum, ParamDef, BlockDef, EngineNode/Edge, EvalResult, isSpectrum
+  types.ts         Signal, Spectrum, ParamDef, BlockDef, EngineNode/Edge, EvalResult, isSignal/isSpectrum/isSpectrogram, isComplex*, signalSampleCount
   registry.ts      Map<type, BlockDef>; registerBlock/getBlock/listBlocks/defaultParams
   params.ts        shared num() param-coercion helper (used by blocks)
   fft.ts           in-place iterative radix-2 FFT (interleaved re/im pairs)
