@@ -6,6 +6,47 @@ invariants, block registry, conventions). This file only records what an
 agent would otherwise have to re-discover by reading every source file.
 When you finish a session, update both files.
 
+## Session: complex (I/Q) engine refactor + implementation comparison
+
+The big infrastructure session. Executed via a subagent from a fixed brief
+(`/tmp/opencode/subagent-prompt-complex.md`, user-approved design decisions);
+then a second, independently committed implementation of the same brief was
+discovered on branch `complex-engine` (worktree `../web-rf-sim-complex`,
+commit `95613ad`) and the two were compared and reconciled.
+
+- **Engine is complex under the hood**: `Signal.samples` is now interleaved
+  re/im (length 2N, same layout as `Spectrum.bins`); `Signal`/`Spectrum`/
+  `Spectrogram` carry an optional `complex?: boolean` (absent = real);
+  `signalSampleCount()` returns N. All 17 blocks handle complex inputs;
+  real-only behavior is unchanged (imag exactly zero, flag absent).
+  `src/engine/hilbert.ts` (new) holds the 63-tap Hann Hilbert kernel shared
+  by `analyticSignal` (new block, real→complex textbook analytic signal) and
+  `phaseNoise` (legacy rotation direction preserved).
+- **Comparison doc: `docs/complex-engine-implementation-comparison.md`** —
+  full A (master) vs B (`complex-engine`) analysis with R1–R10
+  recommendations, each grounded in file:line and numerically verified.
+  Key finding: **A's analyticSignal had an inverted imag sign**
+  (correlation-style application of the odd kernel yields `−H(x)`); its
+  316 magnitude-only smoke checks could not catch it. R1/R2/R4/R8 were
+  ported from B; R3 (A's hilbert double-clamp — B NaNs for n ∈ [1,31])
+  kept; R6/R7 explicitly not ported; R5/R9 applied as polish; R10 no action.
+- **Conventions to know**: FM on complex carriers emits
+  `A·e^{j(2πf t + φ₀ + 2πk_f∫m − π/2)}` (real part identical to the real
+  path; deviation 0 reproduces an analytic carrier); phaseNoise excludes/
+  re-adds the complex mean on the complex path; `analyticSignal` is chord
+  `u h` with input port `in`; `isComplexSignal/Spectrum/Spectrogram()`
+  helpers in types.ts are the way to branch on complexity. The Hilbert
+  kernel's gain at 1 kHz/Fs=100 kHz is |H| ≈ 0.57, but the *envelope* of the
+  analytic output is ~0.80 (real part unattenuated) — don't "fix" either.
+- Smoke grew 266 → **334 checks** (complex closed forms, sign pins,
+  tiny-input NaN guards, flag propagation, FM/AM complex carriers);
+  store-smoke stays 36. e2e re-run after the refactor: 7/7 pass.
+- Reconciliation landed as commits `00870e2` (refactor), `c681b65`
+  (review-gap tests), `5b3a6bd` (isComplex* helpers + analyticSignal
+  key/port rename), `b022081` (architecture-tree doc). The `complex-engine`
+  worktree/branch were then removed — its value is in master, a git merge
+  would only conflict.
+
 ## Session: channel impairments (AWGN + phase noise)
 
 - **Two new `channel` blocks** complete the impairments the category was
@@ -747,8 +788,8 @@ the old `initial*` consts). Toolbar gained a **Reset** button (with a
 ```bash
 npm run lint                 # oxlint, must be clean (no comments in code)
 npm run build                # tsc -b && vite build
-npm run smoke                # engine smoke: 182 checks must pass
-npm run smoke:store          # store smoke: 30 checks must pass
+npm run smoke                # engine smoke: 334 checks must pass
+npm run smoke:store          # store smoke: 36 checks must pass
 ```
 
 After adding/changing a block or engine behavior: update `AGENTS.md` in the
