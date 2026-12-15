@@ -6,6 +6,31 @@ invariants, block registry, conventions). This file only records what an
 agent would otherwise have to re-discover by reading every source file.
 When you finish a session, update both files.
 
+## Session: Playwright browser verification
+
+All pending browser-verification items are now covered by `tests/e2e.spec.ts`
+(6 tests, `npm run test:e2e`, ~15 s): STFT→Waterfall wiring via drag-connect
+(with live `port-valid` ring) and wire tool (`w` + node clicks), waterfall
+canvas pixel check (bright at 1 kHz tone row, dark mid-band), waterfall
+autoscale capture / wheel zoom / drag pan / shift+wheel frequency zoom /
+`pan y`, cross-domain drag rejection (`port-invalid` ring + toast with STFT
+hint + no edge), one step per knob/node drag gesture, 400 ms coalesced name
+and Fs edits, Alt+F/E menus + bare `f` Filter menu, add-block chords
+(`u t`, `g w`, `u a`, `u r`), Undo/Redo disabled states, Reset and Import
+undo (including invalid-file toast). All green across repeat runs; lint,
+build, smoke, smoke:store clean.
+
+Hard-won selector/trap knowledge lives in **`PLAYWRIGHT.md`** (new): chorded
+menu items get spaces in their accessible name ("S T FT") → `menuName()`
+regex helper; `page.addInitScript` has no module scope (module consts throw
+silently); toolbar-added blocks spawn at canvas center + jitter and overlap —
+drag them apart by `.block-cat` before wiring or Playwright clicks retry
+forever; wait ~300 ms after `a` (fitView animates) before `boundingBox()`;
+`setInputFiles` buffers must be `Buffer`; observe app state via the
+localStorage doc with `expect.poll` (plot `view`/`panY` is the pan/zoom/
+undo observable); history redo replays chronologically; pan clamps at plot
+edges (assert "moved", not exact values).
+
 ## Session: STFT + waterfall graph
 
 - **Third signal domain**: `Spectrogram { frames: Float32Array[], fftSize,
@@ -42,8 +67,9 @@ When you finish a session, update both files.
   `npm run smoke:store`; it keeps the hand-rolled `check()` style, uses
   relative imports, and `process.exit()`es so autosave timers cannot hang
   Node. Engine smoke stays pure (no store/React imports).
-- Browser verification still pending: STFT → Waterfall wiring via drag/wire
-  tool, port colors, waterfall pan/zoom/autoscale, and undo of a plot drag.
+- Browser verification (STFT → Waterfall wiring via drag/wire tool, port
+  colors, waterfall pan/zoom/autoscale, undo of a plot drag) is now covered
+  by `tests/e2e.spec.ts` — see the Playwright session at the top.
 
 ## Session: undo/redo + File/Edit menus
 
@@ -80,9 +106,10 @@ When you finish a session, update both files.
 - **App.tsx**: Ctrl/Cmd+Z / Ctrl/Cmd+Shift+Z / Ctrl+Y handled before the
   modifier bail and before `isChordPending()`, but after `isEditableTarget`
   so native undo still works in inputs.
-- Lint, build and smoke clean. Browser verification still pending: one step
-  per knob/node/plot drag, coalesced name/Fs edits, Undo/Redo disabled state,
-  Reset/Import undo, Alt+F/E and bare `f` still opening Filter.
+- Lint, build and smoke clean. Browser verification (one step per knob/node/
+  plot drag, coalesced name/Fs edits, Undo/Redo disabled state, Reset/Import
+  undo, Alt+F/E and bare `f` still opening Filter) is now covered by
+  `tests/e2e.spec.ts` — see the Playwright session at the top.
 
 ## Session: delay block (channel category)
 

@@ -54,6 +54,15 @@ npm run test:e2e    # Playwright browser tests (tests/e2e.spec.ts; auto-starts v
   — run `npx playwright install chromium` after a version bump. Headless
   tests use `chromium_headless_shell`; headed/debug runs use the full
   `chromium` build. Artifacts (trace on failure) land in `test-results/`.
+- `tests/e2e.spec.ts` (6 tests) covers the previously hand-verified browser
+  behaviors: STFT→Waterfall wiring via drag-connect and wire tool, waterfall
+  canvas rendering (pixel check), waterfall autoscale/wheel/drag-pan/pans-y +
+  per-gesture undo, cross-domain rejection toast + red ring, one-step knob/
+  node drags, coalesced name/Fs edits, Alt+F/E menus, add-block chords,
+  undo/redo disabled states, Reset/Import undo. See `PLAYWRIGHT.md` for the
+  selector/accessibility traps (chorded menu items get spaces in their
+  accessible name — use the `menuName()` helper; `addInitScript` has no
+  module scope; drag newly added nodes apart before interacting).
 - Node labels ("Sine Source") are `aria-label`s on the per-node name
   `<input>`s, not visible text — select them with
   `getByRole('textbox', { name: ... })`; the visible text is the
