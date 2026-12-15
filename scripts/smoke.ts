@@ -2065,6 +2065,113 @@ console.log('complex add / multiply closed form:');
   check('real add stays flagless', realSum.complex === undefined);
 }
 
+console.log('complex AM / flag propagation / NaN guards:');
+{
+  const amBlock = getBlock('amModulator')!;
+  const amN = 2000;
+  const amW = (2 * Math.PI * 1000) / ctx.sampleRate;
+  const amCar = new Float32Array(amN * 2);
+  for (let i = 0; i < amN; i++) {
+    amCar[i * 2] = Math.cos(amW * i);
+    amCar[i * 2 + 1] = Math.sin(amW * i);
+  }
+  const amMsg = new Float32Array(amN * 2);
+  for (let i = 0; i < amN; i++) amMsg[i * 2] = Math.sin(2 * Math.PI * 100 * (i / ctx.sampleRate));
+  const amC = amBlock.process(
+    {
+      carrier: { samples: amCar, sampleRate: ctx.sampleRate, duration: amN / ctx.sampleRate, complex: true },
+      message: { samples: amMsg, sampleRate: ctx.sampleRate, duration: amN / ctx.sampleRate },
+    },
+    defaultParams('amModulator'),
+    ctx,
+  ).signal as Signal;
+  let amcErr = 0;
+  for (let i = 0; i < amN; i++) {
+    const m = Math.sin(2 * Math.PI * 100 * (i / ctx.sampleRate));
+    const envelope = 1 + 0.8 * m;
+    amcErr = Math.max(amcErr, Math.abs(amC.samples[i * 2] - Math.cos(amW * i) * envelope), Math.abs(amC.samples[i * 2 + 1] - Math.sin(amW * i) * envelope));
+  }
+  check('AM complex carrier: e^{jwct} * (1 + mu*m) closed form', amcErr < 1e-5, `maxErr=${amcErr}`);
+  check('AM complex carrier: output flagged complex', amC.complex === true);
+
+  const mulBlock = getBlock('multiply')!;
+  const realBuf: Signal = { samples: Float32Array.from([1, 0, 2, 0]), sampleRate: ctx.sampleRate, duration: 2 / ctx.sampleRate };
+  const cplx3: Signal = { samples: Float32Array.from([1, 2, 3, 4, 5, 6]), sampleRate: ctx.sampleRate, duration: 3 / ctx.sampleRate, complex: true };
+  const mixedSum = getBlock('add')!.process({ a: realBuf, b: cplx3 }, {}, ctx).signal as Signal;
+  check('add mixed real+complex sets complex flag', mixedSum.complex === true);
+  const mixedProd = mulBlock.process({ a: realBuf, b: cplx3 }, {}, ctx).signal as Signal;
+  check('multiply mixed real+complex sets complex flag', mixedProd.complex === true);
+
+  const realProd = mulBlock.process(
+    {
+      a: { samples: Float32Array.from([1, 0, 2, 0]), sampleRate: ctx.sampleRate, duration: 2 / ctx.sampleRate },
+      b: { samples: Float32Array.from([3, 0, 4, 0]), sampleRate: ctx.sampleRate, duration: 2 / ctx.sampleRate },
+    },
+    {},
+    ctx,
+  ).signal as Signal;
+  check('multiply real inputs stay flagless with zero imag', realProd.complex === undefined && realProd.samples[1] === 0 && realProd.samples[3] === 0);
+
+  const noiseOut = getBlock('noiseSource')!.process({}, { ...defaultParams('noiseSource'), sigma: 0.3, seed: 1 }, ctx).signal as Signal;
+  let noiseImagZero = true;
+  for (let i = 1; i < noiseOut.samples.length; i += 2) if (noiseOut.samples[i] !== 0) noiseImagZero = false;
+  check('noiseSource output stays flagless with zero imag', noiseOut.complex === undefined && noiseImagZero);
+
+  const fmBlock2 = getBlock('fmModulator')!;
+  const fmN3 = 2000;
+  const realMsg: Signal = { samples: new Float32Array(fmN3 * 2), sampleRate: ctx.sampleRate, duration: fmN3 / ctx.sampleRate };
+  const cplxMsg: Signal = { samples: new Float32Array(fmN3 * 2), sampleRate: ctx.sampleRate, duration: fmN3 / ctx.sampleRate, complex: true };
+  for (let i = 0; i < fmN3; i++) {
+    const m = Math.sin(2 * Math.PI * 100 * (i / ctx.sampleRate));
+    realMsg.samples[i * 2] = m;
+    cplxMsg.samples[i * 2] = m;
+    cplxMsg.samples[i * 2 + 1] = Math.cos(2 * Math.PI * 977 * (i / ctx.sampleRate));
+  }
+  const fmRealMsg = fmBlock2.process(
+    { carrier: fmSignal(sineBuf(1000, 1, 0, fmN3)), message: realMsg },
+    { ...defaultParams('fmModulator'), deviation: 1000 },
+    ctx,
+  ).signal as Signal;
+  const fmCplxMsg = fmBlock2.process(
+    { carrier: fmSignal(sineBuf(1000, 1, 0, fmN3)), message: cplxMsg },
+    { ...defaultParams('fmModulator'), deviation: 1000 },
+    ctx,
+  ).signal as Signal;
+  let fmMsgErr = 0;
+  for (let i = 0; i < fmN3 * 2; i++) fmMsgErr = Math.max(fmMsgErr, Math.abs(fmRealMsg.samples[i] - fmCplxMsg.samples[i]));
+  check('FM message integral reads real part of complex message (bitwise)', fmMsgErr === 0, `maxErr=${fmMsgErr}`);
+
+  const anB = getBlock('analyticSignal')!;
+  const pnB = getBlock('phaseNoise')!;
+  let tinyFinite = true;
+  for (const n of [2, 5, 31]) {
+    const tiny = new Float32Array(n * 2);
+    for (let i = 0; i < n; i++) tiny[i * 2] = Math.sin(2 * Math.PI * 1000 * (i / ctx.sampleRate));
+    const anOut = anB.process({ signal: { samples: tiny, sampleRate: ctx.sampleRate, duration: n / ctx.sampleRate } }, {}, ctx).signal as Signal;
+    const pnOut = pnB.process({ in: { samples: tiny, sampleRate: ctx.sampleRate, duration: n / ctx.sampleRate } }, { ...defaultParams('phaseNoise'), sigma: 5, seed: 1 }, ctx).signal as Signal;
+    for (const out of [anOut, pnOut]) {
+      for (let i = 0; i < n * 2; i++) {
+        if (!Number.isFinite(out.samples[i])) tinyFinite = false;
+      }
+    }
+  }
+  check('hilbert tiny inputs (n=2/5/31) produce finite, NaN-free output', tinyFinite);
+
+  const lowN = 2000;
+  function meanEnvelope(f0: number): number {
+    const buf = new Float32Array(lowN * 2);
+    for (let i = 0; i < lowN; i++) buf[i * 2] = Math.sin(2 * Math.PI * f0 * (i / ctx.sampleRate));
+    const out = anB.process({ signal: { samples: buf, sampleRate: ctx.sampleRate, duration: lowN / ctx.sampleRate } }, {}, ctx).signal as Signal;
+    let sum = 0;
+    for (let i = 100; i < lowN - 100; i++) sum += Math.hypot(out.samples[i * 2], out.samples[i * 2 + 1]);
+    return sum / (lowN - 200);
+  }
+  const lowEnv = meanEnvelope(1000);
+  const midEnv = meanEnvelope(5000);
+  check('analytic low tone (1 kHz) envelope degraded by kernel roll-off (< 0.9)', lowEnv < 0.9, `env=${lowEnv.toFixed(4)}`);
+  check('analytic mid tone (5 kHz) envelope ~ 1 (kernel flat)', Math.abs(midEnv - 1) < 0.01, `env=${midEnv.toFixed(4)}`);
+}
+
 console.log('complex gain / delay / resampler:');
 {
   const gainBlock = getBlock('gain')!;
