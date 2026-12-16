@@ -323,6 +323,26 @@ is real, no `complex` flag. Defensive fallbacks mirror `pskSource`:
 order ∉ {4, 16} → 4, bitRate ≤ 0 → 1000, NaN or non-integer seed → 1, NaN
 amplitude/carrierFreq → their defaults; amplitude is clamped ≥ 0.
 
+**Passband convention (digital-modulation sources):** all four digital
+sources emit a **real passband** signal — the complex baseband data
+(constellation point, symbol phase, or tone) is upconverted onto the
+carrier and only the real part is kept. Concretely: a real signal's
+spectrum is conjugate-symmetric (X(−f) = X*(f)), so the band around +f_c
+holds the actual data spectrum and the band around −f_c is its redundant
+mirror — no information is lost by displaying real spectra at 0…Fs/2
+(which is why `FrequencyPlot` does exactly that, while complex/analytic
+signals need the full 0…Fs band). Consequences worth knowing: the analytic
+signal `z = y + jH(y)` of a passband signal equals (baseband point)·e^{jωt},
+so |z| is the constellation-point magnitude / carrier amplitude per symbol
+(constant for PSK/FSK, varying for ASK/QAM — this is what the smoke
+demodulation cross-checks assert), and coherent detection is
+`multiply` by the carrier (complex product shifts +f_c to DC and the mirror
+to −2f_c) followed by `lowpassFilter` to recover I+jQ. A future
+complex-output variant (constellation in the `Signal` itself with
+`complex: true`, baseband or analytic passband) stays possible — the
+complex engine supports it; the constellation graph `g c` and OFDM are the
+planned consumers.
+
 The `add` block sums two time-domain signals sample-wise (same convention as
 other multi-input blocks: output length is the shorter of the two inputs,
 output rate/duration follow input A). It returns `{}` until both inputs are
