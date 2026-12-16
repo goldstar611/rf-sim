@@ -2295,6 +2295,207 @@ const fskGraph = evaluate(
 );
 check('FSK -> timeGraph no errors', Object.keys(fskGraph.errors).length === 0, JSON.stringify(fskGraph.errors));
 
+console.log('QAM source:');
+check('qamSource registered', getBlock('qamSource') !== undefined);
+const qamDef = getBlock('qamSource')!;
+check('qamSource category is modulation', qamDef.category === 'modulation');
+check("qamSource chord key is 'q'", qamDef.key === 'q');
+check('qamSource is a pure source (no inputs)', qamDef.inputs.length === 0);
+check(
+  'qamSource single signal output on time domain',
+  qamDef.outputs.length === 1 &&
+    qamDef.outputs[0].key === 'signal' &&
+    qamDef.outputs[0].label === 'signal' &&
+    qamDef.outputs[0].domain === 'time',
+);
+const qamDefaults = defaultParams('qamSource');
+check(
+  'qamSource default params sane',
+  qamDefaults.bitRate === 1000 &&
+    qamDefaults.amplitude === 1 &&
+    qamDefaults.carrierFreq === 5000 &&
+    qamDefaults.order === '4' &&
+    qamDefaults.seed === 1,
+);
+const qamParams = (over: Record<string, ParamValue> = {}) => ({ ...qamDefaults, ...over });
+const qamOut = (p: Record<string, ParamValue>, c: EngineContext = ctx): Signal | undefined => {
+  const o = qamDef.process({}, p, c).signal;
+  return o && isSignal(o) ? o : undefined;
+};
+const qamA = qamOut(qamParams());
+const qamB = qamOut(qamParams());
+const qamC = qamOut(qamParams({ seed: 2 }));
+check('QAM deterministic for identical params', sameBuf(qamA?.samples, qamB?.samples));
+check('QAM different seeds produce different buffers', !sameBuf(qamA?.samples, qamC?.samples));
+check('QAM output length = 2N floats', qamA !== undefined && qamA.samples.length === 4000);
+check(
+  'QAM output rate/duration per engine contract',
+  qamA !== undefined && qamA.sampleRate === ctx.sampleRate && qamA.duration === 2000 / ctx.sampleRate,
+);
+check('QAM output is real (complex flag absent)', qamA !== undefined && qamA.complex === undefined);
+let qamImagZero = true;
+let qamAllFinite = true;
+if (qamA) {
+  for (let i = 0; i < qamA.samples.length; i++) {
+    if (!Number.isFinite(qamA.samples[i])) qamAllFinite = false;
+    if (i % 2 === 1 && qamA.samples[i] !== 0) qamImagZero = false;
+  }
+}
+check('QAM imag components exactly zero', qamImagZero);
+check('QAM all samples finite', qamAllFinite);
+{
+  const n = 2000;
+  const spb = samplesPerSymbol(ctx.sampleRate, 1000, 2);
+  const syms = symbolStream(1, Math.ceil(n / spb), 4);
+  const w = (2 * Math.PI * 5000) / ctx.sampleRate;
+  const expected = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) {
+    const v = syms[Math.floor(i / spb)];
+    const dI = (v >> 1) * 3;
+    const dQ = (v & 1) * 3;
+    const I = ((2 * dI - 3) / 3) / Math.SQRT2;
+    const Q = ((2 * dQ - 3) / 3) / Math.SQRT2;
+    expected[i * 2] = 1 * (I * Math.cos(w * i) - Q * Math.sin(w * i));
+  }
+  check('QAM order=4 matches closed form exactly', sameBuf(qamA?.samples, expected));
+}
+const qam16 = qamOut(qamParams({ order: '16' }));
+{
+  const n = 2000;
+  const spb = samplesPerSymbol(ctx.sampleRate, 1000, 4);
+  const syms = symbolStream(1, Math.ceil(n / spb), 16);
+  const w = (2 * Math.PI * 5000) / ctx.sampleRate;
+  const expected = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) {
+    const v = syms[Math.floor(i / spb)];
+    const dI = v >> 2;
+    const dQ = v & 3;
+    const I = ((2 * dI - 3) / 3) / Math.SQRT2;
+    const Q = ((2 * dQ - 3) / 3) / Math.SQRT2;
+    expected[i * 2] = 1 * (I * Math.cos(w * i) - Q * Math.sin(w * i));
+  }
+  check('QAM order=16 matches closed form exactly', sameBuf(qam16?.samples, expected));
+}
+const qamSpotOk = (sig: Signal | undefined, k: number, spb: number, v: number, order: number): boolean => {
+  if (!sig) return false;
+  const dI = order === 4 ? (v >> 1) * 3 : v >> 2;
+  const dQ = order === 4 ? (v & 1) * 3 : v & 3;
+  const I = ((2 * dI - 3) / 3) / Math.SQRT2;
+  const Q = ((2 * dQ - 3) / 3) / Math.SQRT2;
+  const w = (2 * Math.PI * 5000) / ctx.sampleRate;
+  let winMax = 0;
+  let corrCos = 0;
+  let corrSin = 0;
+  for (let i = k * spb; i < (k + 1) * spb; i++) {
+    const y = sig.samples[i * 2];
+    winMax = Math.max(winMax, Math.abs(y));
+    corrCos += y * Math.cos(w * i);
+    corrSin += y * Math.sin(w * i);
+  }
+  const R = Math.hypot(I, Q);
+  const half = spb / 2;
+  return (
+    corrCos * I > 0 &&
+    corrSin * Q < 0 &&
+    Math.abs(corrCos) > 0.9 * Math.abs(I) * half &&
+    Math.abs(corrSin) > 0.9 * Math.abs(Q) * half &&
+    winMax > 0.97 * R &&
+    winMax <= R + 1e-6
+  );
+};
+check(
+  'QAM QPSK k=0 spot check: window correlations match the mapped I/Q signs and magnitudes, peak at the point magnitude',
+  qamSpotOk(qamA, 0, 200, symbolStream(1, 10, 4)[0], 4),
+);
+check(
+  'QAM 16-QAM k=0 spot check: same for an inner constellation point',
+  qamSpotOk(qam16, 0, 400, symbolStream(1, 5, 16)[0], 16),
+);
+const qamEnvelopeOk = (sig: Signal | undefined, amp: number): boolean => {
+  if (!sig) return false;
+  let max = 0;
+  const nSamples = sig.samples.length >> 1;
+  for (let i = 0; i < nSamples; i++) max = Math.max(max, Math.abs(sig.samples[i * 2]));
+  return max <= amp + 1e-6 && max > 0.5 * amp;
+};
+check('QAM order=4 envelope bound: max|y| <= amp and > 0.5*amp', qamEnvelopeOk(qamA, 1));
+check('QAM order=16 envelope bound: max|y| <= amp and > 0.5*amp', qamEnvelopeOk(qam16, 1));
+{
+  const M = 1024;
+  let near = 0;
+  let far = 0;
+  let gArg = -1;
+  let gMax = 0;
+  if (qamA && qamA.samples.length >= M * 2) {
+    const reim = new Float32Array(M * 2);
+    for (let i = 0; i < M; i++) reim[i * 2] = qamA.samples[i * 2];
+    fftInPlace(reim, -1);
+    const mags = new Float64Array(M / 2 + 1);
+    for (let k = 0; k <= M / 2; k++) mags[k] = Math.hypot(reim[k * 2], reim[k * 2 + 1]);
+    for (let k = 0; k < mags.length; k++) if (mags[k] > gMax) { gMax = mags[k]; gArg = k; }
+    for (let k = 36; k <= 67; k++) near += mags[k] * mags[k];
+    for (let k = 0; k <= 15; k++) far += mags[k] * mags[k];
+  }
+  check(
+    'QAM spectrum: peak near the fc bin (51) and near-band energy > 10x the sub-1.5 kHz band',
+    gMax > 0 && Math.abs(gArg - 51) <= 3 && near > 10 * far,
+    `gArg=${gArg} near=${near.toFixed(1)} far=${far.toFixed(1)}`,
+  );
+}
+const qamFast = qamOut(qamParams({ bitRate: 50000, order: '16' }), ctxLowFs);
+let qamFastOk = qamFast !== undefined && qamFast.samples.length === 80;
+if (qamFast) {
+  for (let i = 0; i < qamFast.samples.length; i++) if (!Number.isFinite(qamFast.samples[i])) qamFastOk = false;
+}
+check('QAM spb clamps to 1 at Fs=2 kHz / bitRate=50 kHz, order 16 (finite, correct length)', qamFastOk);
+const qamTiny1 = qamOut(qamParams(), { sampleRate: 100000, duration: 1e-5 });
+const qamTiny2 = qamOut(qamParams(), { sampleRate: 100000, duration: 2e-5 });
+let qamTinyOk =
+  qamTiny1 !== undefined &&
+  qamTiny1.samples.length === 2 &&
+  qamTiny2 !== undefined &&
+  qamTiny2.samples.length === 4;
+if (qamTiny1) {
+  for (let i = 0; i < qamTiny1.samples.length; i++) if (!Number.isFinite(qamTiny1.samples[i])) qamTinyOk = false;
+}
+if (qamTiny2) {
+  for (let i = 0; i < qamTiny2.samples.length; i++) if (!Number.isFinite(qamTiny2.samples[i])) qamTinyOk = false;
+}
+check('QAM tiny buffers (n=1, n=2): finite, correct length', qamTinyOk);
+const qamO8 = qamOut(qamParams({ order: '8' }));
+check('QAM order 8 falls back to 4 (QPSK)', sameBuf(qamO8?.samples, qamA?.samples));
+const qamO3 = qamOut(qamParams({ order: '3' }));
+check('QAM order 3 falls back to 4', sameBuf(qamO3?.samples, qamA?.samples));
+const qamONum = qamOut(qamParams({ order: 16 }));
+check('QAM numeric order 16 accepted like string', sameBuf(qamONum?.samples, qam16?.samples));
+const qamONan = qamOut(qamParams({ order: Number.NaN }));
+check('QAM NaN order falls back to 4', sameBuf(qamONan?.samples, qamA?.samples));
+const qamNr = qamOut(qamParams({ bitRate: Number.NaN }));
+check('QAM NaN bitRate falls back to default', sameBuf(qamNr?.samples, qamA?.samples));
+const qamBr0 = qamOut(qamParams({ bitRate: 0 }));
+check('QAM bitRate 0 falls back to default', sameBuf(qamBr0?.samples, qamA?.samples));
+const qamSeedNan = qamOut(qamParams({ seed: Number.NaN }));
+check('QAM NaN seed falls back to 1', sameBuf(qamSeedNan?.samples, qamA?.samples));
+const qamSeedFrac = qamOut(qamParams({ seed: 1.5 }));
+check('QAM non-integer seed falls back to 1', sameBuf(qamSeedFrac?.samples, qamA?.samples));
+const qamAmpNan = qamOut(qamParams({ amplitude: Number.NaN }));
+check('QAM NaN amplitude falls back to default', sameBuf(qamAmpNan?.samples, qamA?.samples));
+const qamAmpNeg = qamOut(qamParams({ amplitude: -1 }));
+let qamZeroOk = qamAmpNeg !== undefined && qamAmpNeg.samples.length === 4000;
+if (qamAmpNeg) {
+  for (let i = 0; i < qamAmpNeg.samples.length; i++) if (qamAmpNeg.samples[i] !== 0) qamZeroOk = false;
+}
+check('QAM negative amplitude clamps to 0 (all-zero output)', qamZeroOk);
+const qamGraph = evaluate(
+  [
+    { id: 'qam', type: 'qamSource', params: defaultParams('qamSource') },
+    { id: 'tg', type: 'timeGraph', params: {} },
+  ],
+  [{ id: 'qe1', source: 'qam', sourceHandle: 'signal', target: 'tg', targetHandle: 'signal' }],
+  ctx,
+);
+check('QAM -> timeGraph no errors', Object.keys(qamGraph.errors).length === 0, JSON.stringify(qamGraph.errors));
+
 console.log('delay block:');
 check('delay registered', getBlock('delay') !== undefined);
 const delaySig = new Float32Array(4000);
@@ -2404,6 +2605,7 @@ const expectedKeys: Record<string, string> = {
   askSource: 'k',
   pskSource: 'p',
   fskSource: 'f',
+  qamSource: 'q',
   gain: 'g',
   multiply: 'm',
   resampler: 'r',

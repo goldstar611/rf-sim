@@ -72,8 +72,8 @@ npm run test:e2e    # Playwright browser tests (tests/e2e.spec.ts; auto-starts v
 - There is no test framework; both scripts are hand-rolled assertion suites
   with `check()` + non-zero exit on failure. Plain `node` fails on the
   extensionless imports, so both run through `npx -y tsx`.
-- `scripts/smoke.ts` (427 checks) asserts engine correctness (AM math vs
-  closed-form reference, ASK/PSK/FSK symbol-stream closed forms, cycle detection,
+- `scripts/smoke.ts` (461 checks) asserts engine correctness (AM math vs
+  closed-form reference, ASK/PSK/FSK/QAM symbol-stream closed forms, cycle detection,
   partial graphs, FFT/STFT peaks and
   round-trips, domain mismatch, FFT vs naive-DFT reference, complex
   add/multiply closed forms, complex FFT/IFFT round-trip, analytic signal,
@@ -107,7 +107,7 @@ src/engine/        pure DSP core (no React, no DOM)
     sineSource.ts, amModulator.ts, resampler.ts, timeGraph.ts,
     fft.ts, ifft.ts, freqGraph.ts
   random.ts        shared mulberry32 PRNG + Box-Muller gauss pair (noiseSource, awgn, phaseNoise)
-  digital.ts       shared digital-modulation helpers (symbolStream, samplesPerSymbol) for askSource + pskSource + fskSource
+  digital.ts       shared digital-modulation helpers (symbolStream, samplesPerSymbol) for askSource + pskSource + fskSource + qamSource
     index.ts       imports all blocks (side-effectful; must be imported before defaultParams/evaluate)
 src/state/store.ts Zustand store: bridges React Flow <-> engine, owns settings, eval results & undo/redo
 src/state/history.ts pure undo/redo stack (PersistedDoc snapshots, cap, gesture-free)
@@ -208,6 +208,7 @@ message product; μ=1, normalize off gives the unity product
 | `askSource` | ASK Source | `modulation` | –                | signal  | bitRate (knob, 10–50000 Hz, log, default 1000), amplitude (knob 0–2 V, default 1), carrierFreq (knob, 10–50000 Hz, log, default 5000), levels (select 2 (OOK)/4, default 2), seed (number, integer step 1, default 1) |
 | `pskSource` | PSK Source | `modulation` | –                | signal  | bitRate (knob, 10–50000 Hz, log, default 1000), amplitude (knob 0–2 V, default 1), carrierFreq (knob, 10–50000 Hz, log, default 5000), order (select 2 (BPSK)/4 (QPSK), default 2), seed (number, integer step 1, default 1) |
 | `fskSource` | FSK Source | `modulation` | –                | signal  | bitRate (knob, 10–50000 Hz, log, default 1000), amplitude (knob 0–2 V, default 1), carrierFreq (knob, 10–50000 Hz, log, default 5000 — center frequency), spacing (knob, 100–20000 Hz, step 10, default 2000 — tone separation; tones at f_c ± spacing/2), seed (number, integer step 1, default 1) |
+| `qamSource` | QAM Source | `modulation` | –                | signal  | bitRate (knob, 10–50000 Hz, log, default 1000), amplitude (knob 0–2 V, default 1 — peak constellation-point magnitude), carrierFreq (knob, 10–50000 Hz, log, default 5000), order (select 4 (QPSK)/16, default 4), seed (number, integer step 1, default 1) |
 | `noiseSource` | AWGN Source  | `noise`    | –                  | signal  | sigma (knob 0–2 V, step 0.01, default 0.3), seed (number, integer step 1, default 1) |
 | `resampler`   | Resampler    | `utility`  | signal             | signal  | –                                                                 |
 | `add`         | Add          | `utility`  | in A, in B (time)  | signal  | –                                                                 |
@@ -222,8 +223,8 @@ message product; μ=1, normalize off gives the unity product
 `squareSource` duty uses the `frac < duty` convention: duty 0 outputs all
 −amp, duty 100 all +amp — the DC level inverts between the extremes. The
 pure sources (`sineSource`, `squareSource`, `askSource`, `pskSource`,
-`fskSource`, `noiseSource`) emit **real** signals: imaginary components are
-exactly zero and no `complex` flag is set.
+`fskSource`, `qamSource`, `noiseSource`) emit **real** signals: imaginary
+components are exactly zero and no `complex` flag is set.
 
 `askSource` is the first digital-modulation block (chord `m k`, keying): a
 pure source emitting **unipolar** amplitude-shift keying. Symbols
@@ -292,6 +293,35 @@ truncated by the buffer end. Defensive fallbacks mirror `askSource`/`pskSource`:
 bitRate ≤ 0 → 1000, spacing ≤ 0 → 2000, NaN or non-integer seed → 1, NaN
 amplitude/carrierFreq → their defaults; amplitude is clamped ≥ 0. Real
 signal, no `complex` flag.
+
+`qamSource` is quadrature amplitude modulation (chord `m q`): a pure source
+emitting a square-grid QAM signal, orders 4 (QPSK) and 16. Symbols
+v ∈ [0, order) come i.i.d. from the shared seeded mulberry32 via
+`symbolStream` (`src/engine/digital.ts`, deterministic per seed). `bitRate`
+is the **bit** rate: symbolRate = bitRate/log2(order) (2 bits/symbol for
+order 4, 4 for order 16), and samples per symbol `spb = max(1, round(Fs·
+bitsPerSymbol/bitRate))` (`samplesPerSymbol`, same clamp rationale as
+`askSource`).
+**Constellation mapping:** natural (non-Gray) binary mapping, MSB → I —
+order 4: v = 2·b1 + b0 (b1 = MSB), I from b1 and Q from b0, per-axis grid
+coords {−1, +1}; order 16: v = 8·b3 + 4·b2 + 2·b1 + b0 (b3 = MSB), high
+2 bits → I and low 2 bits → Q, per-axis grid coord g = (2d−3)/3 ∈ {−1,
+−1/3, +1/3, +1} from the 2 bits d ∈ {0..3}. **Normalization:** every grid
+coordinate is divided by the constellation's maximum point magnitude √2
+(the corner (1,1), shared by both orders) and scaled by the amplitude knob,
+so the maximum point MAGNITUDE equals `amplitude`: QPSK points sit on the
+circle of radius amp, 16-QAM corners at amp, inner points at amp/3.
+**Upconversion (real output):** y[i] = amp·[I_k·cos(2π·f_c·i/Fs) −
+Q_k·sin(2π·f_c·i/Fs)] with k = floor(i/spb) — the standard
+Re{(I+jQ)·e^{j2πf_c·t}} form — with **one continuous carrier phase
+reference** across the whole buffer (same convention as `askSource`, no
+per-symbol phase reset; the amplitude/phase steps at symbol boundaries are
+the modulation), and the last symbol may be truncated by the buffer end.
+Envelope bound: |y[i]| ≤ amp·√(I_k² + Q_k²) ≤ amp for every sample. The QAM
+constellation lives in the cos/sin upconversion, not in the Signal — output
+is real, no `complex` flag. Defensive fallbacks mirror `pskSource`:
+order ∉ {4, 16} → 4, bitRate ≤ 0 → 1000, NaN or non-integer seed → 1, NaN
+amplitude/carrierFreq → their defaults; amplitude is clamped ≥ 0.
 
 The `add` block sums two time-domain signals sample-wise (same convention as
 other multi-input blocks: output length is the shorter of the two inputs,
@@ -506,7 +536,7 @@ letter badge fallback when the letter isn't in the label. Current chords:
 `c d` delay, `c a` AWGN, `c p` phase noise (`channel` category; accent
 purple), `m k` ASK (ASK Source; `modulation` category), `m p` PSK (PSK
 Source; `modulation` category), `m f` FSK (FSK Source; `modulation`
-category).
+category), `m q` QAM (QAM Source; `modulation` category).
 
 FM convention: the block **regenerates** the carrier from the input signal —
 it estimates tone frequency (zero-crossing count over the window, including
@@ -548,8 +578,8 @@ prefixes (registry-derived, so dropdowns appear automatically; only
 exist). Planned block
 letters: noise `n p` pink / `n b` brown (AWGN `n a` shipped); digital
 modulation as **separate blocks** (user decision) — `m k` ASK shipped
-(keying), `m p` PSK shipped, `m f` FSK shipped; `m q` QAM,
-`m o` OFDM remain planned follow-up work (analog FM would take `m m`);
+(keying), `m p` PSK shipped, `m f` FSK shipped, `m q` QAM shipped;
+`m o` OFDM remains planned follow-up work (analog FM would take `m m`);
 filters `f l` lowpass / `f h`
 highpass / `f b` bandpass / `f n` notch / `f r` FIR; channel `c r` Rayleigh / `c i` Rician / `c m` multipath / `c f` CFO /
 `c q` IQ imbalance / `c x` nonlinearity (`c d` delay / `c a` AWGN / `c p`
@@ -559,8 +589,8 @@ equalizer; graph `g c` constellation / `g e` eye diagram / `g m` meter
 ( `g w` waterfall shipped); utility `u m` multiply / `u g` gain / `u h`
 analytic signal (shipped). The complex (I/Q) time-domain `Signal` layout is
 now in place (interleaved re/im + `complex` flag), so constellation/eye/
-QAM/OFDM are unblocked; colored noise, filters, and channel
-impairments work on the complex engine.
+OFDM are unblocked (QAM shipped first as a real-output block); colored
+noise, filters, and channel impairments work on the complex engine.
 
 ## Conventions & gotchas
 

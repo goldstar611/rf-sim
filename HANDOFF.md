@@ -6,6 +6,57 @@ invariants, block registry, conventions). This file only records what an
 agent would otherwise have to re-discover by reading every source file.
 When you finish a session, update both files.
 
+## Session: digital modulation — QAM source
+
+- **`qamSource` block** (chord `m q`, key `q` was free in `modulation`;
+  existing modulation keys were `a` AM, `m` FM, `k` ASK, `p` PSK, `f` FSK;
+  `modulation` category): pure source, no inputs, one time output `signal`.
+  Params: bitRate (knob log 10–50k, default 1000 — **bit** rate,
+  symbolRate = bitRate/log2(order)), amplitude (knob 0–2 V, default 1 —
+  peak constellation-point magnitude), carrierFreq (knob log, default
+  5000), order (select '4 (QPSK)' / '16', default '4'), seed (number,
+  default 1). Symbols v ∈ [0, order) from the shared `symbolStream`
+  (`src/engine/digital.ts` — reused as-is, no changes);
+  `spb = samplesPerSymbol(Fs, bitRate, log2(order))` — order 4 is
+  2 bits/symbol (spb = 200 at default Fs/bitRate), order 16 is 4
+  bits/symbol (spb = 400).
+- **Conventions a future agent must know:**
+  - **Constellation:** natural (non-Gray) binary mapping, **MSB → I**.
+    Order 4: v = 2·b1 + b0 (b1 MSB), I from b1, Q from b0, per-axis grid
+    coords {−1, +1}. Order 16: high 2 bits → I, low 2 bits → Q, per-axis
+    grid coord g = (2d−3)/3 ∈ {−1, −1/3, +1/3, +1} from the 2 bits
+    d ∈ {0..3}. (The task brief's example "v=3 → I=−1, Q=−1" was
+    inconsistent with its own formula; the formula + MSB→I won: v=3 →
+    I=+1, Q=+1.)
+  - **Normalization:** divide every grid coordinate by √2 — the maximum
+    point magnitude (the corner (1,1), shared by both orders' grids) — and
+    scale by amp, so the maximum point MAGNITUDE equals the amplitude knob:
+    QPSK points at radius amp (unit circle), 16-QAM corners at amp, inner
+    points at amp/3. Uniform across orders.
+  - **Upconversion:** y[i] = amp·[I_k·cos(2π·f_c·i/Fs) − Q_k·sin(2π·f_c·i/Fs)],
+    k = floor(i/spb) — the Re{(I+jQ)·e^{j2πf_c·t}} form with **one
+    continuous carrier phase reference** across the whole buffer (same
+    convention as `askSource`; the amplitude/phase steps at symbol
+    boundaries are the modulation). Real output (imag exactly zero, no
+    `complex` flag) — the constellation lives in the cos/sin upconversion,
+    not in the Signal. Envelope bound |y| ≤ amp·√(I²+Q²) ≤ amp per sample
+    (smoke: max|y| ≤ amp+1e-6 and > 0.5·amp at default params; measured
+    0.9877·amp — sample-grid alignment, cos(0.05π)).
+  - Reuses `symbolStream` + `samplesPerSymbol` unchanged; defensive
+    fallbacks mirror `pskSource`: order ∉ {4, 16} → 4, bitRate ≤ 0 → 1000,
+    seed validated with `Number.isInteger` (→ 1 otherwise), amp clamped ≥ 0,
+    NaN amp/carrierFreq → defaults.
+- Smoke 427 → **461 checks** (34 new: registration/chord map, determinism,
+  structure, bit-exact closed forms for order 4 (spb 200) and order 16
+  (spb 400), QPSK + 16-QAM symbol-window spot checks (cos/sin correlation
+  signs + magnitudes vs the mapped I/Q, window peak vs point magnitude),
+  envelope bounds, spectral sanity (1024-pt FFT, peak within 3 bins of the
+  fc bin 51, near-band energy > 10× the sub-1.5 kHz band — measured ~586×),
+  spb-clamp edge at Fs = 2 kHz / bitRate 50 kHz order 16, tiny n=1/n=2
+  buffers, invalid-param fallbacks, graph wiring). store-smoke stays 36.
+  Lint/build clean. Toolbar/CSS needed no changes (registry-derived). No
+  e2e run this session (out of scope).
+
 ## Session: digital modulation — FSK source
 
 - **`fskSource` block** (chord `m f`, key `f` was free in `modulation`;
@@ -96,8 +147,8 @@ When you finish a session, update both files.
 ## Session: digital modulation — ASK source
 
 - **New branch `digital-modulation`** (worktree `../web-rf-sim-digital`),
-  first step of the digital-modulation family (PSK `m p`, QAM `m q`, FSK
-  `m f`, OFDM `m o` are planned follow-up work).
+  first step of the digital-modulation family (PSK `m p`, FSK `m f`, QAM
+  `m q` shipped in the sessions below; only OFDM `m o` remains planned).
 - **`src/engine/digital.ts` (new)**: shared helpers for the family —
   `symbolStream(seed, count, levels)` (i.i.d. uniform symbols in [0, levels)
   over the shared mulberry32, deterministic per seed) and
@@ -909,7 +960,7 @@ the old `initial*` consts). Toolbar gained a **Reset** button (with a
 ```bash
 npm run lint                 # oxlint, must be clean (no comments in code)
 npm run build                # tsc -b && vite build
-npm run smoke                # engine smoke: 394 checks must pass
+npm run smoke                # engine smoke: 461 checks must pass
 npm run smoke:store          # store smoke: 36 checks must pass
 ```
 
