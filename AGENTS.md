@@ -72,8 +72,8 @@ npm run test:e2e    # Playwright browser tests (tests/e2e.spec.ts; auto-starts v
 - There is no test framework; both scripts are hand-rolled assertion suites
   with `check()` + non-zero exit on failure. Plain `node` fails on the
   extensionless imports, so both run through `npx -y tsx`.
-- `scripts/smoke.ts` (394 checks) asserts engine correctness (AM math vs
-  closed-form reference, ASK/PSK symbol-stream closed forms, cycle detection,
+- `scripts/smoke.ts` (427 checks) asserts engine correctness (AM math vs
+  closed-form reference, ASK/PSK/FSK symbol-stream closed forms, cycle detection,
   partial graphs, FFT/STFT peaks and
   round-trips, domain mismatch, FFT vs naive-DFT reference, complex
   add/multiply closed forms, complex FFT/IFFT round-trip, analytic signal,
@@ -107,7 +107,7 @@ src/engine/        pure DSP core (no React, no DOM)
     sineSource.ts, amModulator.ts, resampler.ts, timeGraph.ts,
     fft.ts, ifft.ts, freqGraph.ts
   random.ts        shared mulberry32 PRNG + Box-Muller gauss pair (noiseSource, awgn, phaseNoise)
-  digital.ts       shared digital-modulation helpers (symbolStream, samplesPerSymbol) for askSource + pskSource
+  digital.ts       shared digital-modulation helpers (symbolStream, samplesPerSymbol) for askSource + pskSource + fskSource
     index.ts       imports all blocks (side-effectful; must be imported before defaultParams/evaluate)
 src/state/store.ts Zustand store: bridges React Flow <-> engine, owns settings, eval results & undo/redo
 src/state/history.ts pure undo/redo stack (PersistedDoc snapshots, cap, gesture-free)
@@ -207,6 +207,7 @@ message product; μ=1, normalize off gives the unity product
 | `fmModulator` | FM Modulator | `modulation`| carrier, message  | signal  | deviation (knob 0–25000 Hz, step 10, default 5000) — frequency sensitivity k_f: peak deviation = k_f × peak\|m\| |
 | `askSource` | ASK Source | `modulation` | –                | signal  | bitRate (knob, 10–50000 Hz, log, default 1000), amplitude (knob 0–2 V, default 1), carrierFreq (knob, 10–50000 Hz, log, default 5000), levels (select 2 (OOK)/4, default 2), seed (number, integer step 1, default 1) |
 | `pskSource` | PSK Source | `modulation` | –                | signal  | bitRate (knob, 10–50000 Hz, log, default 1000), amplitude (knob 0–2 V, default 1), carrierFreq (knob, 10–50000 Hz, log, default 5000), order (select 2 (BPSK)/4 (QPSK), default 2), seed (number, integer step 1, default 1) |
+| `fskSource` | FSK Source | `modulation` | –                | signal  | bitRate (knob, 10–50000 Hz, log, default 1000), amplitude (knob 0–2 V, default 1), carrierFreq (knob, 10–50000 Hz, log, default 5000 — center frequency), spacing (knob, 100–20000 Hz, step 10, default 2000 — tone separation; tones at f_c ± spacing/2), seed (number, integer step 1, default 1) |
 | `noiseSource` | AWGN Source  | `noise`    | –                  | signal  | sigma (knob 0–2 V, step 0.01, default 0.3), seed (number, integer step 1, default 1) |
 | `resampler`   | Resampler    | `utility`  | signal             | signal  | –                                                                 |
 | `add`         | Add          | `utility`  | in A, in B (time)  | signal  | –                                                                 |
@@ -221,8 +222,8 @@ message product; μ=1, normalize off gives the unity product
 `squareSource` duty uses the `frac < duty` convention: duty 0 outputs all
 −amp, duty 100 all +amp — the DC level inverts between the extremes. The
 pure sources (`sineSource`, `squareSource`, `askSource`, `pskSource`,
-`noiseSource`) emit **real** signals: imaginary components are exactly zero
-and no `complex` flag is set.
+`fskSource`, `noiseSource`) emit **real** signals: imaginary components are
+exactly zero and no `complex` flag is set.
 
 `askSource` is the first digital-modulation block (chord `m k`, keying): a
 pure source emitting **unipolar** amplitude-shift keying. Symbols
@@ -260,6 +261,37 @@ truncated by the buffer end. |y| peaks at amp regardless of symbol.
 Defensive fallbacks mirror `askSource`/`fft`: order ∉ {2, 4} → 2, bitRate ≤
 0 → 1000, NaN or non-integer seed → 1, NaN amplitude/carrierFreq → their
 defaults; amplitude is clamped ≥ 0. Real signal, no `complex` flag.
+
+`fskSource` is binary frequency-shift keying (chord `m f`) — **continuous
+phase** FSK (CPFSK): a pure source emitting one of two tones,
+`f_low = max(0, f_c − spacing/2)` (space, symbol 0) or
+`f_high = f_c + spacing/2` (mark, symbol 1), with `carrierFreq` the center
+frequency and `spacing` the tone separation. Symbols v ∈ [0, 2) come i.i.d.
+from the shared seeded mulberry32 via `symbolStream`
+(`src/engine/digital.ts`, deterministic per seed). `bitRate` is the symbol
+rate here (binary: 1 bit/symbol), and `spb = max(1, round(Fs/bitRate))`
+(`samplesPerSymbol` with bitsPerSymbol = 1, same clamp rationale as
+`askSource`). The phase **accumulates across symbol boundaries with no
+discontinuity** — the defining convention, in deliberate contrast to
+`pskSource`'s per-symbol phase reference: φ[0] = 0,
+φ[i] = φ[i−1] + 2π·f[i]/Fs (the step into sample i uses sample i's own tone),
+y[i] = amp·sin(φ[i]), computed incrementally in one loop (a Float64 `let phi`
+accumulator written into the Float32Array). So y[0] is always 0 and the
+waveform never jumps at a tone switch (smoke pins this two ways: a
+sample-to-sample jump bound of 1.1·2π·max(f)/Fs, and a bit-exact divergence
+check against a reconstructed per-symbol phase-reference buffer at
+spacing = 2500, where the conventions differ by up to 2.0 in amplitude — at
+default params the tones happen to run an integer number of cycles per
+symbol, so the two conventions nearly coincide there; don't use default
+params to pin continuity). **Low-tone clamp policy:** knob ranges allow
+carrierFreq = 10 Hz with spacing = 20000 Hz (raw low tone −9990 Hz); the
+block clamps the low tone to 0 Hz (`max(0, f_c − spacing/2)`), so the space
+symbol freezes the phase instead of oscillating at a negative frequency (the
+mark tone is unaffected at f_c + spacing/2). The last symbol may be
+truncated by the buffer end. Defensive fallbacks mirror `askSource`/`pskSource`:
+bitRate ≤ 0 → 1000, spacing ≤ 0 → 2000, NaN or non-integer seed → 1, NaN
+amplitude/carrierFreq → their defaults; amplitude is clamped ≥ 0. Real
+signal, no `complex` flag.
 
 The `add` block sums two time-domain signals sample-wise (same convention as
 other multi-input blocks: output length is the shorter of the two inputs,
@@ -473,7 +505,8 @@ letter badge fallback when the letter isn't in the label. Current chords:
 `n a` noise (first `noise`-category block; category accent green),
 `c d` delay, `c a` AWGN, `c p` phase noise (`channel` category; accent
 purple), `m k` ASK (ASK Source; `modulation` category), `m p` PSK (PSK
-Source; `modulation` category).
+Source; `modulation` category), `m f` FSK (FSK Source; `modulation`
+category).
 
 FM convention: the block **regenerates** the carrier from the input signal —
 it estimates tone frequency (zero-crossing count over the window, including
@@ -515,7 +548,7 @@ prefixes (registry-derived, so dropdowns appear automatically; only
 exist). Planned block
 letters: noise `n p` pink / `n b` brown (AWGN `n a` shipped); digital
 modulation as **separate blocks** (user decision) — `m k` ASK shipped
-(keying), `m p` PSK shipped; `m q` QAM, `m f` FSK,
+(keying), `m p` PSK shipped, `m f` FSK shipped; `m q` QAM,
 `m o` OFDM remain planned follow-up work (analog FM would take `m m`);
 filters `f l` lowpass / `f h`
 highpass / `f b` bandpass / `f n` notch / `f r` FIR; channel `c r` Rayleigh / `c i` Rician / `c m` multipath / `c f` CFO /

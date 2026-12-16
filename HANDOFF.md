@@ -6,6 +6,57 @@ invariants, block registry, conventions). This file only records what an
 agent would otherwise have to re-discover by reading every source file.
 When you finish a session, update both files.
 
+## Session: digital modulation — FSK source
+
+- **`fskSource` block** (chord `m f`, key `f` was free in `modulation`;
+  existing modulation keys were `a` AM, `m` FM, `k` ASK, `p` PSK;
+  `modulation` category): pure source, no inputs, one time output `signal`.
+  Params: bitRate (knob log 10–50k, default 1000 — **symbol** rate here,
+  binary FSK: 1 bit/symbol), amplitude (knob 0–2 V), carrierFreq (knob log,
+  default 5000 — **center** frequency), spacing (knob linear 100–20000,
+  step 10, default 2000), seed (number, default 1). Tones:
+  `f_low = max(0, f_c − spacing/2)` (space, symbol 0),
+  `f_high = f_c + spacing/2` (mark, symbol 1). Symbols v ∈ [0, 2) from the
+  shared `symbolStream` (`src/engine/digital.ts` — reused as-is, no changes);
+  `spb = samplesPerSymbol(Fs, bitRate, 1)`.
+- **Conventions a future agent must know:**
+  - **Continuous phase (CPFSK)** — φ[0] = 0, φ[i] = φ[i−1] + 2π·f[i]/Fs
+    (the step into sample i uses sample i's own tone), y[i] = amp·sin(φ[i]),
+    accumulated incrementally in one loop (Float64 `let phi` written into the
+    Float32Array). y[0] is always 0; the waveform never jumps at a tone
+    switch. This is the deliberate opposite of `pskSource`'s per-symbol
+    phase reference — do not "unify" them.
+  - **Low-tone clamp policy:** knob ranges permit carrierFreq = 10 Hz with
+    spacing = 20000 Hz (raw low tone −9990 Hz); the block clamps the low
+    tone to 0 Hz (`max(0, f_c − spacing/2)`), so space symbols freeze the
+    phase instead of running a negative frequency. Mark tone unaffected.
+  - **Continuity smoke pin:** at default params the tones run an integer
+    number of cycles per symbol (4000/6000 Hz × spb 100 / Fs 100 kHz = 4/6
+    cycles), so continuous and per-symbol-reference conventions nearly
+    coincide (max diff only 0.125 — the boundary-step residue). The
+    divergence pin therefore uses **spacing = 2500 (tones 3750/6250)**,
+    where the two conventions differ by up to 2.0 in amplitude; the test
+    reconstructs the discontinuous buffer and asserts (a) maxDiff > 0.5,
+    (b) the actual output's sample-to-sample jumps stay within
+    1.1·2π·max(f)/Fs, and (c) at the first 0↔1 symbol boundary the actual
+    output is smooth (≤ bound) while the reconstruction jumps (> 0.5).
+  - Spectral pin setup: Fs = 131072, bitRate = 1024 (spb = 128),
+    carrierFreq = 5120, spacing = 2048 → tones 4096/6144 Hz land exactly on
+    bins 64/96 of a 2048-point FFT (64 Hz/bin); center bin 80 stays below
+    0.15× peak (measured 0.053×).
+  - Reuses `symbolStream` + `samplesPerSymbol` unchanged; defensive
+    fallbacks mirror `askSource`/`pskSource`: bitRate ≤ 0 → 1000,
+    spacing ≤ 0 → 2000, seed validated with `Number.isInteger` (→ 1
+    otherwise), amp clamped ≥ 0, NaN amp/carrierFreq → defaults. Real
+    signal (imag exactly zero, no `complex` flag).
+- Smoke 394 → **427 checks** (33 new: registration/chord map, determinism,
+  structure, bit-exact continuous-phase closed form at default params,
+  jump-bound + spacing=2500 divergence/continuity pins, coherent spectral
+  peaks, spb-clamp edge at Fs = 2 kHz, low-tone clamp (finite + bit-exact
+  fLow=0 closed form), invalid-param fallbacks, graph wiring). store-smoke
+  stays 36. Lint/build clean. Toolbar/CSS needed no changes (registry-
+  derived). No e2e run this session (out of scope).
+
 ## Session: digital modulation — PSK source
 
 - **`pskSource` block** (chord `m p`, key `p` was free in `modulation`;

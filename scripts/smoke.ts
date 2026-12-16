@@ -2094,6 +2094,207 @@ const pskGraph = evaluate(
 );
 check('PSK -> timeGraph no errors', Object.keys(pskGraph.errors).length === 0, JSON.stringify(pskGraph.errors));
 
+console.log('FSK source:');
+check('fskSource registered', getBlock('fskSource') !== undefined);
+const fskDef = getBlock('fskSource')!;
+check('fskSource category is modulation', fskDef.category === 'modulation');
+check("fskSource chord key is 'f'", fskDef.key === 'f');
+check('fskSource is a pure source (no inputs)', fskDef.inputs.length === 0);
+check(
+  'fskSource single signal output on time domain',
+  fskDef.outputs.length === 1 &&
+    fskDef.outputs[0].key === 'signal' &&
+    fskDef.outputs[0].label === 'signal' &&
+    fskDef.outputs[0].domain === 'time',
+);
+const fskDefaults = defaultParams('fskSource');
+check(
+  'fskSource default params sane',
+  fskDefaults.bitRate === 1000 &&
+    fskDefaults.amplitude === 1 &&
+    fskDefaults.carrierFreq === 5000 &&
+    fskDefaults.spacing === 2000 &&
+    fskDefaults.seed === 1,
+);
+const fskParams = (over: Record<string, ParamValue> = {}) => ({ ...fskDefaults, ...over });
+const fskOut = (p: Record<string, ParamValue>, c: EngineContext = ctx): Signal | undefined => {
+  const o = fskDef.process({}, p, c).signal;
+  return o && isSignal(o) ? o : undefined;
+};
+const fskA = fskOut(fskParams());
+const fskB = fskOut(fskParams());
+const fskC = fskOut(fskParams({ seed: 2 }));
+check('FSK deterministic for identical params', sameBuf(fskA?.samples, fskB?.samples));
+check('FSK different seeds produce different buffers', !sameBuf(fskA?.samples, fskC?.samples));
+check('FSK output length = 2N floats', fskA !== undefined && fskA.samples.length === 4000);
+check(
+  'FSK output rate/duration per engine contract',
+  fskA !== undefined && fskA.sampleRate === ctx.sampleRate && fskA.duration === 2000 / ctx.sampleRate,
+);
+check('FSK output is real (complex flag absent)', fskA !== undefined && fskA.complex === undefined);
+let fskImagZero = true;
+let fskAllFinite = true;
+if (fskA) {
+  for (let i = 0; i < fskA.samples.length; i++) {
+    if (!Number.isFinite(fskA.samples[i])) fskAllFinite = false;
+    if (i % 2 === 1 && fskA.samples[i] !== 0) fskImagZero = false;
+  }
+}
+check('FSK imag components exactly zero', fskImagZero);
+check('FSK all samples finite', fskAllFinite);
+{
+  const n = 2000;
+  const spb = samplesPerSymbol(ctx.sampleRate, 1000, 1);
+  const syms = symbolStream(1, Math.ceil(n / spb), 2);
+  const wLow = (2 * Math.PI * 4000) / ctx.sampleRate;
+  const wHigh = (2 * Math.PI * 6000) / ctx.sampleRate;
+  const expected = new Float32Array(n * 2);
+  let phi = 0;
+  for (let i = 0; i < n; i++) {
+    if (i > 0) phi += syms[Math.floor(i / spb)] === 1 ? wHigh : wLow;
+    expected[i * 2] = Math.sin(phi);
+  }
+  check('FSK default params match continuous-phase closed form exactly', sameBuf(fskA?.samples, expected));
+}
+{
+  const n = 2000;
+  let maxJump = 0;
+  if (fskA) {
+    for (let i = 1; i < n; i++) maxJump = Math.max(maxJump, Math.abs(fskA.samples[i * 2] - fskA.samples[(i - 1) * 2]));
+  }
+  const bound = (1.1 * 2 * Math.PI * 6000) / ctx.sampleRate;
+  check(
+    'FSK default params: every sample-to-sample jump within the single-step phase bound',
+    maxJump <= bound,
+    `max=${maxJump.toFixed(4)} bound=${bound.toFixed(4)}`,
+  );
+}
+{
+  const fskDiv = fskOut(fskParams({ spacing: 2500 }));
+  const n = 2000;
+  const spb = samplesPerSymbol(ctx.sampleRate, 1000, 1);
+  const syms = symbolStream(1, Math.ceil(n / spb), 2);
+  const disc = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) {
+    const k = Math.floor(i / spb);
+    const f = syms[k] === 1 ? 6250 : 3750;
+    disc[i * 2] = Math.sin((2 * Math.PI * f * (i - k * spb)) / ctx.sampleRate);
+  }
+  let maxDiff = 0;
+  if (fskDiv) {
+    for (let i = 0; i < n; i++) maxDiff = Math.max(maxDiff, Math.abs(fskDiv.samples[i * 2] - disc[i * 2]));
+  }
+  check(
+    'FSK spacing=2500 (tones 3750/6250) diverges from a per-symbol phase-reference reconstruction',
+    maxDiff > 0.5,
+    `maxDiff=${maxDiff.toFixed(4)}`,
+  );
+  let k = -1;
+  for (let j = 1; j < syms.length; j++) if (syms[j - 1] !== syms[j]) { k = j; break; }
+  const bound = (1.1 * 2 * Math.PI * 6250) / ctx.sampleRate;
+  let boundaryOk = k > 0 && fskDiv !== undefined;
+  if (fskDiv && k > 0) {
+    const b = k * spb;
+    const actJump = Math.abs(fskDiv.samples[b * 2] - fskDiv.samples[(b - 1) * 2]);
+    const discJump = Math.abs(disc[b * 2] - disc[(b - 1) * 2]);
+    boundaryOk = actJump <= bound && discJump > 0.5;
+  }
+  check(
+    'FSK tone-switch boundary: continuous output stays within the phase bound while the per-symbol reference jumps',
+    boundaryOk,
+  );
+}
+{
+  const fsSpec = 131072;
+  const fskSpec = fskOut(fskParams({ bitRate: 1024, carrierFreq: 5120, spacing: 2048 }), {
+    sampleRate: fsSpec,
+    duration: 0.02,
+  });
+  const M = 2048;
+  let gArg = -1;
+  let gMax = 0;
+  let peak64 = 0;
+  let peak96 = 0;
+  let peak80 = 0;
+  if (fskSpec && fskSpec.samples.length >= M * 2) {
+    const reim = new Float32Array(M * 2);
+    for (let i = 0; i < M; i++) reim[i * 2] = fskSpec.samples[i * 2];
+    fftInPlace(reim, -1);
+    const mags = new Float64Array(M / 2 + 1);
+    for (let k = 0; k <= M / 2; k++) mags[k] = Math.hypot(reim[k * 2], reim[k * 2 + 1]);
+    for (let k = 0; k < mags.length; k++) if (mags[k] > gMax) { gMax = mags[k]; gArg = k; }
+    for (let k = 60; k <= 68; k++) peak64 = Math.max(peak64, mags[k]);
+    for (let k = 92; k <= 100; k++) peak96 = Math.max(peak96, mags[k]);
+    for (let k = 76; k <= 84; k++) peak80 = Math.max(peak80, mags[k]);
+  }
+  check(
+    'FSK spectrum: global max within 3 bins of a tone (4096/6144 Hz) and both tones above 0.5x peak',
+    gMax > 0 && (Math.abs(gArg - 64) <= 3 || Math.abs(gArg - 96) <= 3) && peak64 > 0.5 * gMax && peak96 > 0.5 * gMax,
+    `gArg=${gArg} peak64=${peak64.toFixed(2)} peak96=${peak96.toFixed(2)}`,
+  );
+  check(
+    'FSK spectrum quiet near the carrier center (5120 Hz, bin 80 +-4 below 0.15x peak)',
+    gMax > 0 && peak80 < 0.15 * gMax,
+    `peak80=${peak80.toFixed(2)}`,
+  );
+}
+const fskFast = fskOut(fskParams({ bitRate: 50000 }), ctxLowFs);
+let fskFastOk = fskFast !== undefined && fskFast.samples.length === 80;
+if (fskFast) {
+  for (let i = 0; i < fskFast.samples.length; i++) if (!Number.isFinite(fskFast.samples[i])) fskFastOk = false;
+}
+check('FSK spb clamps to 1 at Fs=2 kHz / bitRate=50 kHz (finite, correct length)', fskFastOk);
+{
+  const fskClamp = fskOut(fskParams({ carrierFreq: 10, spacing: 20000 }));
+  let clampOk = fskClamp !== undefined && fskClamp.samples.length === 4000;
+  if (fskClamp) {
+    for (let i = 0; i < fskClamp.samples.length; i++) if (!Number.isFinite(fskClamp.samples[i])) clampOk = false;
+  }
+  check('FSK low-tone clamp (carrierFreq=10, spacing=20000): finite output', clampOk);
+  const n = 2000;
+  const spb = samplesPerSymbol(ctx.sampleRate, 1000, 1);
+  const syms = symbolStream(1, Math.ceil(n / spb), 2);
+  const wHigh = (2 * Math.PI * 10010) / ctx.sampleRate;
+  const expected = new Float32Array(n * 2);
+  let phi = 0;
+  for (let i = 0; i < n; i++) {
+    if (i > 0) phi += syms[Math.floor(i / spb)] === 1 ? wHigh : 0;
+    expected[i * 2] = Math.sin(phi);
+  }
+  check('FSK low-tone clamp holds the space tone at 0 Hz (closed form with fLow=0)', sameBuf(fskClamp?.samples, expected));
+}
+const fskSpNan = fskOut(fskParams({ spacing: Number.NaN }));
+check('FSK NaN spacing falls back to default', sameBuf(fskSpNan?.samples, fskA?.samples));
+const fskSp0 = fskOut(fskParams({ spacing: 0 }));
+check('FSK spacing 0 falls back to default', sameBuf(fskSp0?.samples, fskA?.samples));
+const fskSpNeg = fskOut(fskParams({ spacing: -5 }));
+check('FSK negative spacing falls back to default', sameBuf(fskSpNeg?.samples, fskA?.samples));
+const fskNr = fskOut(fskParams({ bitRate: Number.NaN }));
+check('FSK NaN bitRate falls back to default', sameBuf(fskNr?.samples, fskA?.samples));
+const fskBr0 = fskOut(fskParams({ bitRate: 0 }));
+check('FSK bitRate 0 falls back to default', sameBuf(fskBr0?.samples, fskA?.samples));
+const fskSeedNan = fskOut(fskParams({ seed: Number.NaN }));
+check('FSK NaN seed falls back to 1', sameBuf(fskSeedNan?.samples, fskA?.samples));
+const fskSeedFrac = fskOut(fskParams({ seed: 1.5 }));
+check('FSK non-integer seed falls back to 1', sameBuf(fskSeedFrac?.samples, fskA?.samples));
+const fskAmpNan = fskOut(fskParams({ amplitude: Number.NaN }));
+check('FSK NaN amplitude falls back to default', sameBuf(fskAmpNan?.samples, fskA?.samples));
+const fskAmpNeg = fskOut(fskParams({ amplitude: -1 }));
+let fskZeroOk = fskAmpNeg !== undefined && fskAmpNeg.samples.length === 4000;
+if (fskAmpNeg) {
+  for (let i = 0; i < fskAmpNeg.samples.length; i++) if (fskAmpNeg.samples[i] !== 0) fskZeroOk = false;
+}
+check('FSK negative amplitude clamps to 0 (all-zero output)', fskZeroOk);
+const fskGraph = evaluate(
+  [
+    { id: 'fsk', type: 'fskSource', params: defaultParams('fskSource') },
+    { id: 'tg', type: 'timeGraph', params: {} },
+  ],
+  [{ id: 'fe1', source: 'fsk', sourceHandle: 'signal', target: 'tg', targetHandle: 'signal' }],
+  ctx,
+);
+check('FSK -> timeGraph no errors', Object.keys(fskGraph.errors).length === 0, JSON.stringify(fskGraph.errors));
+
 console.log('delay block:');
 check('delay registered', getBlock('delay') !== undefined);
 const delaySig = new Float32Array(4000);
@@ -2202,6 +2403,7 @@ const expectedKeys: Record<string, string> = {
   fmModulator: 'm',
   askSource: 'k',
   pskSource: 'p',
+  fskSource: 'f',
   gain: 'g',
   multiply: 'm',
   resampler: 'r',

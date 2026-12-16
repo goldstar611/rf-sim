@@ -4,6 +4,7 @@ import './amModulator';
 import './fmModulator';
 import './askSource';
 import './pskSource';
+import './fskSource';
 import './noiseSource';
 import './resampler';
 import './add';
