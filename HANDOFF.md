@@ -6,6 +6,40 @@ invariants, block registry, conventions). This file only records what an
 agent would otherwise have to re-discover by reading every source file.
 When you finish a session, update both files.
 
+## Session: digital modulation — ASK source
+
+- **New branch `digital-modulation`** (worktree `../web-rf-sim-digital`),
+  first step of the digital-modulation family (PSK `m p`, QAM `m q`, FSK
+  `m f`, OFDM `m o` are planned follow-up work).
+- **`src/engine/digital.ts` (new)**: shared helpers for the family —
+  `symbolStream(seed, count, levels)` (i.i.d. uniform symbols in [0, levels)
+  over the shared mulberry32, deterministic per seed) and
+  `samplesPerSymbol(sampleRate, bitRate, bitsPerSymbol)` with the required
+  `max(1, …)` clamp (at Fs = 2 kHz / bitRate = 50 kHz the raw ratio is < 1;
+  without the clamp it rounds to 0 → division by zero / infinite loop).
+  Reuse both in PSK/FSK/QAM rather than reinventing them.
+- **`askSource` block** (chord `m k`, keying; `modulation` category): pure
+  source, no inputs. Params: bitRate (knob log 10–50k, default 1000 — this
+  is the **bit** rate, symbolRate = bitRate/log2(levels)), amplitude (knob
+  0–2 V), carrierFreq (knob log, default 5000), levels (select '2 (OOK)' /
+  '4', default '2'), seed (number, default 1). Unipolar mapping
+  a = amp·v/(levels−1): levels 2 → {0, amp} classic OOK; levels 4 →
+  {0, amp/3, 2amp/3, amp}. Output `a_k·sin(2π·f_c·i/Fs)`, k = floor(i/spb),
+  **one continuous carrier phase** for the whole buffer (no per-symbol
+  phase reset); last symbol may be truncated by the buffer end. Real
+  signal (imag exactly zero, no `complex` flag). Defensive fallbacks mirror
+  `fft`: levels ∉ {2,4} → 2, bitRate ≤ 0 → 1000, NaN/non-integer seed → 1
+  (note: seed uses `Number.isInteger` validation, **not** `Math.round` like
+  noiseSource — a non-integer seed falls back to 1 rather than rounding),
+  amp clamped ≥ 0.
+- Smoke 334 → **365 checks** (31 new: registration/chord, determinism,
+  structure, closed-form exact reconstruction for levels 2 and 4 via
+  `symbolStream`, per-symbol envelope levels, spb clamp edge at Fs = 2 kHz,
+  invalid-param fallbacks, graph wiring). store-smoke stays 36. Lint/build
+  clean. `k` was free in `modulation` (existing: `a` AM, `m` FM).
+- Toolbar/CSS needed no changes (registry-derived; `modulation` accent
+  already exists). No e2e run this session (out of scope).
+
 ## Session: complex (I/Q) engine refactor + implementation comparison
 
 The big infrastructure session. Executed via a subagent from a fixed brief

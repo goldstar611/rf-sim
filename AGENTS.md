@@ -72,8 +72,9 @@ npm run test:e2e    # Playwright browser tests (tests/e2e.spec.ts; auto-starts v
 - There is no test framework; both scripts are hand-rolled assertion suites
   with `check()` + non-zero exit on failure. Plain `node` fails on the
   extensionless imports, so both run through `npx -y tsx`.
-- `scripts/smoke.ts` (316 checks) asserts engine correctness (AM math vs
-  closed-form reference, cycle detection, partial graphs, FFT/STFT peaks and
+- `scripts/smoke.ts` (365 checks) asserts engine correctness (AM math vs
+  closed-form reference, ASK symbol-stream closed forms, cycle detection,
+  partial graphs, FFT/STFT peaks and
   round-trips, domain mismatch, FFT vs naive-DFT reference, complex
   add/multiply closed forms, complex FFT/IFFT round-trip, analytic signal,
   complex lowpass/delay/awgn/resampler/phaseNoise paths, evaluate
@@ -106,6 +107,7 @@ src/engine/        pure DSP core (no React, no DOM)
     sineSource.ts, amModulator.ts, resampler.ts, timeGraph.ts,
     fft.ts, ifft.ts, freqGraph.ts
   random.ts        shared mulberry32 PRNG + Box-Muller gauss pair (noiseSource, awgn, phaseNoise)
+  digital.ts       shared digital-modulation helpers (symbolStream, samplesPerSymbol) for askSource
     index.ts       imports all blocks (side-effectful; must be imported before defaultParams/evaluate)
 src/state/store.ts Zustand store: bridges React Flow <-> engine, owns settings, eval results & undo/redo
 src/state/history.ts pure undo/redo stack (PersistedDoc snapshots, cap, gesture-free)
@@ -203,6 +205,7 @@ peakNormalize keep their roles but act as pure gain/normalization on the
 message product; μ=1, normalize off gives the unity product
 `carrier·m`.
 | `fmModulator` | FM Modulator | `modulation`| carrier, message  | signal  | deviation (knob 0–25000 Hz, step 10, default 5000) — frequency sensitivity k_f: peak deviation = k_f × peak\|m\| |
+| `askSource` | ASK Source | `modulation` | –                | signal  | bitRate (knob, 10–50000 Hz, log, default 1000), amplitude (knob 0–2 V, default 1), carrierFreq (knob, 10–50000 Hz, log, default 5000), levels (select 2 (OOK)/4, default 2), seed (number, integer step 1, default 1) |
 | `noiseSource` | AWGN Source  | `noise`    | –                  | signal  | sigma (knob 0–2 V, step 0.01, default 0.3), seed (number, integer step 1, default 1) |
 | `resampler`   | Resampler    | `utility`  | signal             | signal  | –                                                                 |
 | `add`         | Add          | `utility`  | in A, in B (time)  | signal  | –                                                                 |
@@ -215,9 +218,28 @@ message product; μ=1, normalize off gives the unity product
 | `phaseNoise`  | Phase Noise   | `channel`  | in (time)          | signal  | sigma (knob 0–45°, step 0.5, default 1), seed (number, integer step 1, default 1) |
 
 `squareSource` duty uses the `frac < duty` convention: duty 0 outputs all
-−amp, duty 100 all +amp — the DC level inverts between the extremes. Both
-sources (and `noiseSource`) emit **real** signals: imaginary components are
-exactly zero and no `complex` flag is set.
+−amp, duty 100 all +amp — the DC level inverts between the extremes. The
+pure sources (`sineSource`, `squareSource`, `askSource`, `noiseSource`) emit
+**real** signals: imaginary components are exactly zero and no `complex`
+flag is set.
+
+`askSource` is the first digital-modulation block (chord `m k`, keying): a
+pure source emitting **unipolar** amplitude-shift keying. Symbols
+v ∈ [0, levels) come i.i.d. from the shared seeded mulberry32 via
+`symbolStream` (`src/engine/digital.ts`, deterministic per seed) and map to
+amplitudes a = amp·v/(levels−1) — levels 2 gives {0, amp} (classic OOK),
+levels 4 gives {0, amp/3, 2amp/3, amp}. `bitRate` is the **bit** rate:
+symbolRate = bitRate/log2(levels), and samples per symbol
+`spb = max(1, round(Fs·bitsPerSymbol/bitRate))` (`samplesPerSymbol` in the
+same module) — the clamp is required because at Fs = 2 kHz with bitRate =
+50 kHz the raw ratio is < 1 (rounds to 0 → division by zero / infinite loop
+without it). Output sample i is `a_k·sin(2π·f_c·i/Fs)` with
+k = floor(i/spb); the carrier phase is one continuous reference across the
+whole buffer (no per-symbol phase reset), and the last symbol may be
+truncated by the buffer end. Defensive fallbacks mirror the `fft` block's
+size/window pattern: levels ∉ {2, 4} → 2, bitRate ≤ 0 → 1000, NaN or
+non-integer seed → 1, NaN amplitude/carrierFreq → their defaults; amplitude
+is clamped ≥ 0. Real signal, no `complex` flag.
 
 The `add` block sums two time-domain signals sample-wise (same convention as
 other multi-input blocks: output length is the shorter of the two inputs,
@@ -430,7 +452,7 @@ letter badge fallback when the letter isn't in the label. Current chords:
 `f l` lowpass filter (first `filter`-category block; category accent red),
 `n a` noise (first `noise`-category block; category accent green),
 `c d` delay, `c a` AWGN, `c p` phase noise (`channel` category; accent
-purple).
+purple), `m k` ASK (ASK Source; `modulation` category).
 
 FM convention: the block **regenerates** the carrier from the input signal —
 it estimates tone frequency (zero-crossing count over the window, including
@@ -471,9 +493,10 @@ prefixes (registry-derived, so dropdowns appear automatically; only
 `sync`→`y` (the `noise`→`n`, `filter`→`f`, and `channel`→`c` categories now
 exist). Planned block
 letters: noise `n p` pink / `n b` brown (AWGN `n a` shipped); digital
-modulation as **separate blocks** (user decision) — `m p` PSK, `m q` QAM,
-`m f` FSK,
-`m o` OFDM (analog FM would take `m m`); filters `f l` lowpass / `f h`
+modulation as **separate blocks** (user decision) — `m k` ASK shipped
+(keying); `m p` PSK, `m q` QAM, `m f` FSK,
+`m o` OFDM remain planned follow-up work (analog FM would take `m m`);
+filters `f l` lowpass / `f h`
 highpass / `f b` bandpass / `f n` notch / `f r` FIR; channel `c r` Rayleigh / `c i` Rician / `c m` multipath / `c f` CFO /
 `c q` IQ imbalance / `c x` nonlinearity (`c d` delay / `c a` AWGN / `c p`
 phase noise shipped); sync

@@ -3,9 +3,10 @@ import { fftInPlace } from '../src/engine/fft';
 import { gaussPair, mulberry32 } from '../src/engine/random';
 import { defaultParams, getBlock, registerBlock } from '../src/engine/registry';
 import '../src/engine/blocks';
-import { isSpectrogram, isSpectrum, signalSampleCount } from '../src/engine/types';
+import { isSignal, isSpectrogram, isSpectrum, signalSampleCount } from '../src/engine/types';
+import { samplesPerSymbol, symbolStream } from '../src/engine/digital';
 import { normalizedWindowSamples } from '../src/engine/windows';
-import type { BlockDef, EngineEdge, EngineNode, EngineContext, Signal } from '../src/engine/types';
+import type { BlockDef, EngineEdge, EngineNode, EngineContext, ParamValue, Signal } from '../src/engine/types';
 import { createHistory, HISTORY_LIMIT, pushHistory, redoHistory, undoHistory } from '../src/state/history';
 import { maxIdCounter, parseDoc, writeDoc } from '../src/state/persistence';
 import { useRFStore } from '../src/state/store';
@@ -1786,6 +1787,159 @@ const noiseEval = evaluate(noiseNodes, noiseEdges, ctx);
 check('noise graph no errors', Object.keys(noiseEval.errors).length === 0, JSON.stringify(noiseEval.errors));
 check('noise graph output length = 2000 samples', noiseEval.results.sum?.signal?.samples.length === 4000);
 
+console.log('ASK source:');
+check('askSource registered', getBlock('askSource') !== undefined);
+const askDef = getBlock('askSource')!;
+check('askSource category is modulation', askDef.category === 'modulation');
+check("askSource chord key is 'k'", askDef.key === 'k');
+check('askSource is a pure source (no inputs)', askDef.inputs.length === 0);
+check(
+  'askSource single signal output on time domain',
+  askDef.outputs.length === 1 &&
+    askDef.outputs[0].key === 'signal' &&
+    askDef.outputs[0].label === 'signal' &&
+    askDef.outputs[0].domain === 'time',
+);
+const askDefaults = defaultParams('askSource');
+check(
+  'askSource default params sane',
+  askDefaults.bitRate === 1000 &&
+    askDefaults.amplitude === 1 &&
+    askDefaults.carrierFreq === 5000 &&
+    askDefaults.levels === '2' &&
+    askDefaults.seed === 1,
+);
+const sameBuf = (a: ArrayLike<number> | undefined, b: ArrayLike<number> | undefined): boolean => {
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+};
+const askParams = (over: Record<string, ParamValue> = {}) => ({ ...askDefaults, ...over });
+const askOut = (p: Record<string, ParamValue>, c: EngineContext = ctx): Signal | undefined => {
+  const o = askDef.process({}, p, c).signal;
+  return o && isSignal(o) ? o : undefined;
+};
+const askA = askOut(askParams());
+const askB = askOut(askParams());
+const askC = askOut(askParams({ seed: 2 }));
+check('ASK deterministic for identical params', sameBuf(askA?.samples, askB?.samples));
+check('ASK different seeds produce different buffers', !sameBuf(askA?.samples, askC?.samples));
+check('ASK output length = 2N floats', askA !== undefined && askA.samples.length === 4000);
+check(
+  'ASK output rate/duration per engine contract',
+  askA !== undefined && askA.sampleRate === ctx.sampleRate && askA.duration === 2000 / ctx.sampleRate,
+);
+check('ASK output is real (complex flag absent)', askA !== undefined && askA.complex === undefined);
+let askImagZero = true;
+let askAllFinite = true;
+if (askA) {
+  for (let i = 0; i < askA.samples.length; i++) {
+    if (!Number.isFinite(askA.samples[i])) askAllFinite = false;
+    if (i % 2 === 1 && askA.samples[i] !== 0) askImagZero = false;
+  }
+}
+check('ASK imag components exactly zero', askImagZero);
+check('ASK all samples finite', askAllFinite);
+{
+  const n = 2000;
+  const spb = samplesPerSymbol(ctx.sampleRate, 1000, 1);
+  const syms = symbolStream(1, Math.ceil(n / spb), 2);
+  const w = (2 * Math.PI * 5000) / ctx.sampleRate;
+  const expected = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) {
+    const a = (1 * syms[Math.floor(i / spb)]) / (2 - 1);
+    expected[i * 2] = a * Math.sin(w * i);
+  }
+  check('ASK levels=2 matches closed form exactly', sameBuf(askA?.samples, expected));
+}
+const ask4 = askOut(askParams({ levels: '4' }));
+{
+  const n = 2000;
+  const spb = samplesPerSymbol(ctx.sampleRate, 1000, 2);
+  const syms = symbolStream(1, Math.ceil(n / spb), 4);
+  const w = (2 * Math.PI * 5000) / ctx.sampleRate;
+  const expected = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) {
+    const a = (1 * syms[Math.floor(i / spb)]) / (4 - 1);
+    expected[i * 2] = a * Math.sin(w * i);
+  }
+  check('ASK levels=4 matches closed form exactly', sameBuf(ask4?.samples, expected));
+}
+const askEnvelopeOk = (
+  sig: Signal | undefined,
+  spb: number,
+  symbolCount: number,
+  allowed: number[],
+  amp: number,
+): boolean => {
+  if (!sig) return false;
+  const found = new Set<number>();
+  const nSamples = sig.samples.length >> 1;
+  for (let k = 0; k < symbolCount; k++) {
+    let peak = 0;
+    const end = Math.min((k + 1) * spb, nSamples);
+    for (let i = k * spb; i < end; i++) peak = Math.max(peak, Math.abs(sig.samples[i * 2]));
+    let match = -1;
+    for (const lv of allowed) {
+      if (Math.abs(peak - lv * amp) < 1e-3) match = lv;
+    }
+    if (match < 0) return false;
+    found.add(match);
+  }
+  return found.size === allowed.length;
+};
+check(
+  'ASK levels=2 per-symbol peaks in {0, amp} and both occur (seed 1)',
+  askEnvelopeOk(askA, 100, 20, [0, 1], 1),
+);
+check(
+  'ASK levels=4 per-symbol peaks in {0, amp/3, 2amp/3, amp} and all occur (seed 1)',
+  askEnvelopeOk(ask4, 200, 10, [0, 1 / 3, 2 / 3, 1], 1),
+);
+const ctxLowFs = { sampleRate: 2000, duration: 0.02 };
+const askFast = askOut(askParams({ bitRate: 50000 }), ctxLowFs);
+let askFastOk = askFast !== undefined && askFast.samples.length === 80;
+if (askFast) {
+  for (let i = 0; i < askFast.samples.length; i++) if (!Number.isFinite(askFast.samples[i])) askFastOk = false;
+}
+check('ASK spb clamps to 1 at Fs=2 kHz / bitRate=50 kHz (finite, correct length)', askFastOk);
+const symsA = symbolStream(42, 64, 4);
+const symsB = symbolStream(42, 64, 4);
+const symsC = symbolStream(43, 64, 4);
+check('symbolStream deterministic per seed', sameBuf(symsA, symsB));
+check('symbolStream differs across seeds', !sameBuf(symsA, symsC));
+let symsRangeOk = true;
+for (let i = 0; i < symsA.length; i++) if (symsA[i] < 0 || symsA[i] >= 4) symsRangeOk = false;
+check('symbolStream values within [0, levels)', symsRangeOk);
+check(
+  'samplesPerSymbol formula',
+  samplesPerSymbol(100000, 1000, 1) === 100 &&
+    samplesPerSymbol(100000, 1000, 2) === 200 &&
+    samplesPerSymbol(100000, 2500, 2) === 80,
+);
+check('samplesPerSymbol clamps to at least 1', samplesPerSymbol(2000, 50000, 1) === 1 && samplesPerSymbol(2000, 50000, 2) === 1);
+const askL3 = askOut(askParams({ levels: '3' }));
+check('ASK levels 3 falls back to 2', sameBuf(askL3?.samples, askA?.samples));
+const askL4num = askOut(askParams({ levels: 4 }));
+check('ASK numeric levels 4 accepted like string', sameBuf(askL4num?.samples, ask4?.samples));
+const askNr = askOut(askParams({ bitRate: Number.NaN }));
+check('ASK NaN bitRate falls back to default', sameBuf(askNr?.samples, askA?.samples));
+const askBr0 = askOut(askParams({ bitRate: 0 }));
+check('ASK bitRate 0 falls back to default', sameBuf(askBr0?.samples, askA?.samples));
+const askSeedNan = askOut(askParams({ seed: Number.NaN }));
+check('ASK NaN seed falls back to 1', sameBuf(askSeedNan?.samples, askA?.samples));
+const askSeedFrac = askOut(askParams({ seed: 1.5 }));
+check('ASK non-integer seed falls back to 1', sameBuf(askSeedFrac?.samples, askA?.samples));
+const askGraph = evaluate(
+  [
+    { id: 'ask', type: 'askSource', params: defaultParams('askSource') },
+    { id: 'tg', type: 'timeGraph', params: {} },
+  ],
+  [{ id: 'ae1', source: 'ask', sourceHandle: 'signal', target: 'tg', targetHandle: 'signal' }],
+  ctx,
+);
+check('ASK -> timeGraph no errors', Object.keys(askGraph.errors).length === 0, JSON.stringify(askGraph.errors));
+
 console.log('delay block:');
 check('delay registered', getBlock('delay') !== undefined);
 const delaySig = new Float32Array(4000);
@@ -1892,6 +2046,7 @@ const expectedKeys: Record<string, string> = {
   squareSource: 'q',
   amModulator: 'a',
   fmModulator: 'm',
+  askSource: 'k',
   gain: 'g',
   multiply: 'm',
   resampler: 'r',
