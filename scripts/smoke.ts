@@ -1940,6 +1940,160 @@ const askGraph = evaluate(
 );
 check('ASK -> timeGraph no errors', Object.keys(askGraph.errors).length === 0, JSON.stringify(askGraph.errors));
 
+console.log('PSK source:');
+check('pskSource registered', getBlock('pskSource') !== undefined);
+const pskDef = getBlock('pskSource')!;
+check('pskSource category is modulation', pskDef.category === 'modulation');
+check("pskSource chord key is 'p'", pskDef.key === 'p');
+check('pskSource is a pure source (no inputs)', pskDef.inputs.length === 0);
+check(
+  'pskSource single signal output on time domain',
+  pskDef.outputs.length === 1 &&
+    pskDef.outputs[0].key === 'signal' &&
+    pskDef.outputs[0].label === 'signal' &&
+    pskDef.outputs[0].domain === 'time',
+);
+const pskDefaults = defaultParams('pskSource');
+check(
+  'pskSource default params sane',
+  pskDefaults.bitRate === 1000 &&
+    pskDefaults.amplitude === 1 &&
+    pskDefaults.carrierFreq === 5000 &&
+    pskDefaults.order === '2' &&
+    pskDefaults.seed === 1,
+);
+const pskParams = (over: Record<string, ParamValue> = {}) => ({ ...pskDefaults, ...over });
+const pskOut = (p: Record<string, ParamValue>, c: EngineContext = ctx): Signal | undefined => {
+  const o = pskDef.process({}, p, c).signal;
+  return o && isSignal(o) ? o : undefined;
+};
+const pskA = pskOut(pskParams());
+const pskB = pskOut(pskParams());
+const pskC = pskOut(pskParams({ seed: 2 }));
+check('PSK deterministic for identical params', sameBuf(pskA?.samples, pskB?.samples));
+check('PSK different seeds produce different buffers', !sameBuf(pskA?.samples, pskC?.samples));
+check('PSK output length = 2N floats', pskA !== undefined && pskA.samples.length === 4000);
+check(
+  'PSK output rate/duration per engine contract',
+  pskA !== undefined && pskA.sampleRate === ctx.sampleRate && pskA.duration === 2000 / ctx.sampleRate,
+);
+check('PSK output is real (complex flag absent)', pskA !== undefined && pskA.complex === undefined);
+let pskImagZero = true;
+let pskAllFinite = true;
+if (pskA) {
+  for (let i = 0; i < pskA.samples.length; i++) {
+    if (!Number.isFinite(pskA.samples[i])) pskAllFinite = false;
+    if (i % 2 === 1 && pskA.samples[i] !== 0) pskImagZero = false;
+  }
+}
+check('PSK imag components exactly zero', pskImagZero);
+check('PSK all samples finite', pskAllFinite);
+{
+  const n = 2000;
+  const spb = samplesPerSymbol(ctx.sampleRate, 1000, 1);
+  const syms = symbolStream(1, Math.ceil(n / spb), 2);
+  const w = (2 * Math.PI * 5000) / ctx.sampleRate;
+  const expected = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) {
+    const k = Math.floor(i / spb);
+    const phi = (2 * Math.PI * syms[k]) / 2;
+    expected[i * 2] = Math.sin(w * (i - k * spb) + phi);
+  }
+  check('PSK order=2 matches closed form exactly', sameBuf(pskA?.samples, expected));
+}
+const psk4 = pskOut(pskParams({ order: '4' }));
+{
+  const n = 2000;
+  const spb = samplesPerSymbol(ctx.sampleRate, 1000, 2);
+  const syms = symbolStream(1, Math.ceil(n / spb), 4);
+  const w = (2 * Math.PI * 5000) / ctx.sampleRate;
+  const expected = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) {
+    const k = Math.floor(i / spb);
+    const phi = (2 * Math.PI * syms[k]) / 4;
+    expected[i * 2] = Math.sin(w * (i - k * spb) + phi);
+  }
+  check('PSK order=4 matches closed form exactly', sameBuf(psk4?.samples, expected));
+}
+{
+  const n = 2000;
+  const spb = samplesPerSymbol(ctx.sampleRate, 1500, 1);
+  const psk1500 = pskOut(pskParams({ bitRate: 1500 }));
+  const syms = symbolStream(1, Math.ceil(n / spb), 2);
+  const w = (2 * Math.PI * 5000) / ctx.sampleRate;
+  const expected = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) {
+    const k = Math.floor(i / spb);
+    const phi = (2 * Math.PI * syms[k]) / 2;
+    expected[i * 2] = Math.sin(w * (i - k * spb) + phi);
+  }
+  check('PSK bitRate=1500 (spb=67) matches per-symbol closed form exactly', sameBuf(psk1500?.samples, expected));
+}
+const pskEnvelopeOk = (sig: Signal | undefined, spb: number, symbolCount: number, amp: number): boolean => {
+  if (!sig) return false;
+  const nSamples = sig.samples.length >> 1;
+  for (let k = 0; k < symbolCount; k++) {
+    let peak = 0;
+    const end = Math.min((k + 1) * spb, nSamples);
+    for (let i = k * spb; i < end; i++) peak = Math.max(peak, Math.abs(sig.samples[i * 2]));
+    if (Math.abs(peak - amp) > 1e-6 || peak > amp + 1e-9) return false;
+  }
+  return true;
+};
+check(
+  'PSK order=2 constant envelope: every symbol peaks at amp (carrier 5 kHz lands a sample on the peak)',
+  pskEnvelopeOk(pskA, 100, 20, 1),
+);
+check(
+  'PSK order=4 constant envelope: every symbol peaks at amp',
+  pskEnvelopeOk(psk4, 200, 10, 1),
+);
+{
+  const syms = symbolStream(1, 20, 2);
+  let k = -1;
+  for (let j = 1; j < 20; j++) if (syms[j - 1] === 0 && syms[j] === 1) { k = j; break; }
+  let boundaryOk = k > 0;
+  if (pskA && k > 0) {
+    const b = k * 100;
+    boundaryOk = boundaryOk && Math.abs(pskA.samples[b * 2] - Math.sin(Math.PI)) < 1e-6;
+    boundaryOk = boundaryOk && Math.abs(pskA.samples[(b + 5) * 2] - Math.sin(Math.PI / 2 + Math.PI)) < 1e-6;
+  }
+  check('PSK BPSK 0->1 boundary restarts phase at pi (y ~ 0 at boundary, -amp five samples in)', boundaryOk);
+}
+const pskFast2 = pskOut(pskParams({ bitRate: 50000 }), ctxLowFs);
+let pskFast2Ok = pskFast2 !== undefined && pskFast2.samples.length === 80;
+if (pskFast2) {
+  for (let i = 0; i < pskFast2.samples.length; i++) if (!Number.isFinite(pskFast2.samples[i])) pskFast2Ok = false;
+}
+check('PSK spb clamps to 1 at Fs=2 kHz / bitRate=50 kHz, order 2 (finite, correct length)', pskFast2Ok);
+const pskFast4 = pskOut(pskParams({ bitRate: 50000, order: '4' }), ctxLowFs);
+let pskFast4Ok = pskFast4 !== undefined && pskFast4.samples.length === 80;
+if (pskFast4) {
+  for (let i = 0; i < pskFast4.samples.length; i++) if (!Number.isFinite(pskFast4.samples[i])) pskFast4Ok = false;
+}
+check('PSK spb clamps to 1 at Fs=2 kHz / bitRate=50 kHz, order 4 (finite, correct length)', pskFast4Ok);
+const pskO3 = pskOut(pskParams({ order: '3' }));
+check('PSK order 3 falls back to 2', sameBuf(pskO3?.samples, pskA?.samples));
+const psk4num = pskOut(pskParams({ order: 4 }));
+check('PSK numeric order 4 accepted like string', sameBuf(psk4num?.samples, psk4?.samples));
+const pskNr = pskOut(pskParams({ bitRate: Number.NaN }));
+check('PSK NaN bitRate falls back to default', sameBuf(pskNr?.samples, pskA?.samples));
+const pskBr0 = pskOut(pskParams({ bitRate: 0 }));
+check('PSK bitRate 0 falls back to default', sameBuf(pskBr0?.samples, pskA?.samples));
+const pskSeedNan = pskOut(pskParams({ seed: Number.NaN }));
+check('PSK NaN seed falls back to 1', sameBuf(pskSeedNan?.samples, pskA?.samples));
+const pskSeedFrac = pskOut(pskParams({ seed: 1.5 }));
+check('PSK non-integer seed falls back to 1', sameBuf(pskSeedFrac?.samples, pskA?.samples));
+const pskGraph = evaluate(
+  [
+    { id: 'psk', type: 'pskSource', params: defaultParams('pskSource') },
+    { id: 'tg', type: 'timeGraph', params: {} },
+  ],
+  [{ id: 'pe1', source: 'psk', sourceHandle: 'signal', target: 'tg', targetHandle: 'signal' }],
+  ctx,
+);
+check('PSK -> timeGraph no errors', Object.keys(pskGraph.errors).length === 0, JSON.stringify(pskGraph.errors));
+
 console.log('delay block:');
 check('delay registered', getBlock('delay') !== undefined);
 const delaySig = new Float32Array(4000);
@@ -2047,6 +2201,7 @@ const expectedKeys: Record<string, string> = {
   amModulator: 'a',
   fmModulator: 'm',
   askSource: 'k',
+  pskSource: 'p',
   gain: 'g',
   multiply: 'm',
   resampler: 'r',

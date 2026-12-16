@@ -6,6 +6,42 @@ invariants, block registry, conventions). This file only records what an
 agent would otherwise have to re-discover by reading every source file.
 When you finish a session, update both files.
 
+## Session: digital modulation — PSK source
+
+- **`pskSource` block** (chord `m p`, key `p` was free in `modulation`;
+  `modulation` category): pure source, no inputs, one time output `signal`.
+  Params: bitRate (knob log 10–50k, default 1000 — **bit** rate,
+  symbolRate = bitRate/log2(order)), amplitude (knob 0–2 V), carrierFreq
+  (knob log, default 5000), order (select '2 (BPSK)' / '4 (QPSK)', default
+  '2'), seed (number, default 1). Symbols v ∈ [0, order) from the shared
+  `symbolStream` (`src/engine/digital.ts` — reused as-is, no changes) map to
+  phase offsets **φ_v = 2π·v/order** (natural mapping: BPSK {0, π}, QPSK
+  {0, π/2, π, 3π/2}).
+- **Conventions a future agent must know:**
+  - **Per-symbol phase reference** — output is
+    `y[i] = amp·sin(2π·f_c·(i − k·spb)/Fs + φ_v)`, k = floor(i/spb): the
+    carrier phase RESTARTS at every symbol boundary (phase jumps ARE the
+    modulation). This deliberately differs from `askSource`'s one continuous
+    carrier phase — do not "unify" them. Note the smoke pin: at default
+    params (fc 5 kHz / Fs 100 kHz → 20-sample period, spb a multiple of 20)
+    per-symbol and continuous-phase math coincide, so the closed-form pin
+    uses **bitRate = 1500 (spb = 67)**, where the two conventions diverge by
+    up to 2.0 in amplitude.
+  - Constant envelope: |y| peaks at amp for every symbol (with default
+    params a sample lands exactly on the carrier peak, so the smoke asserts
+    per-symbol peak === amp within 1e-6, both directions).
+  - Reuses `symbolStream` + `samplesPerSymbol` from `digital.ts` unchanged;
+    defensive fallbacks mirror `askSource`: order ∉ {2, 4} → 2, bitRate ≤ 0
+    → 1000, seed validated with `Number.isInteger` (non-integer/NaN → 1),
+    amp clamped ≥ 0. Real signal (imag exactly zero, no `complex` flag).
+- Smoke 365 → **394 checks** (29 new: registration/chord, determinism,
+  structure, exact closed-form reconstruction for order 2 and 4 plus the
+  bitRate=1500 per-symbol-reference pin, constant-envelope per symbol, a
+  BPSK 0→1 boundary phase-restart spot check, spb-clamp edge at Fs = 2 kHz
+  for both orders, invalid-param fallbacks, graph wiring). store-smoke
+  stays 36. Lint/build clean. Toolbar/CSS needed no changes (registry-
+  derived). No e2e run this session (out of scope).
+
 ## Session: digital modulation — ASK source
 
 - **New branch `digital-modulation`** (worktree `../web-rf-sim-digital`),
@@ -822,7 +858,7 @@ the old `initial*` consts). Toolbar gained a **Reset** button (with a
 ```bash
 npm run lint                 # oxlint, must be clean (no comments in code)
 npm run build                # tsc -b && vite build
-npm run smoke                # engine smoke: 334 checks must pass
+npm run smoke                # engine smoke: 394 checks must pass
 npm run smoke:store          # store smoke: 36 checks must pass
 ```
 

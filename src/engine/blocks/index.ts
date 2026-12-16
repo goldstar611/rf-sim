@@ -3,6 +3,7 @@ import './squareSource';
 import './amModulator';
 import './fmModulator';
 import './askSource';
+import './pskSource';
 import './noiseSource';
 import './resampler';
 import './add';
