@@ -72,7 +72,7 @@ npm run test:e2e    # Playwright browser tests (tests/e2e.spec.ts; auto-starts v
 - There is no test framework; both scripts are hand-rolled assertion suites
   with `check()` + non-zero exit on failure. Plain `node` fails on the
   extensionless imports, so both run through `npx -y tsx`.
-- `scripts/smoke.ts` (461 checks) asserts engine correctness (AM math vs
+- `scripts/smoke.ts` (474 checks) asserts engine correctness (AM math vs
   closed-form reference, ASK/PSK/FSK/QAM symbol-stream closed forms, cycle detection,
   partial graphs, FFT/STFT peaks and
   round-trips, domain mismatch, FFT vs naive-DFT reference, complex

@@ -2496,6 +2496,132 @@ const qamGraph = evaluate(
 );
 check('QAM -> timeGraph no errors', Object.keys(qamGraph.errors).length === 0, JSON.stringify(qamGraph.errors));
 
+console.log('digital modulation demodulation cross-checks:');
+const anaDef = getBlock('analyticSignal')!;
+const analyticOf = (sig: Signal | undefined): Signal | undefined => {
+  if (!sig) return undefined;
+  const o = anaDef.process({ in: sig }, {}, ctx).signal;
+  return o && isSignal(o) ? o : undefined;
+};
+const envelopeAt = (z: Signal | undefined, i: number): number =>
+  z ? Math.hypot(z.samples[i * 2], z.samples[i * 2 + 1]) : NaN;
+{
+  const azd = analyticOf(fskOut(fskParams({ spacing: 2500 })));
+  const spbF = samplesPerSymbol(ctx.sampleRate, 1000, 1);
+  let fskEnvErr = 0;
+  for (let k = 0; k < 20; k++)
+    for (let i = k * spbF + 40; i < Math.min((k + 1) * spbF - 40, 2000); i++)
+      fskEnvErr = Math.max(fskEnvErr, Math.abs(envelopeAt(azd, i) - 1));
+  check('FSK demod: analytic envelope constant amp mid-symbol (kernel-safe window)', fskEnvErr < 0.05, `err=${fskEnvErr.toFixed(4)}`);
+  let outliers = 0;
+  for (let i = 100; i < 1900; i++) {
+    if (Math.abs(i - Math.round(i / spbF) * spbF) < 40) continue;
+    const p1 = Math.atan2(azd!.samples[i * 2 + 1], azd!.samples[i * 2]);
+    const p2 = Math.atan2(azd!.samples[(i + 1) * 2 + 1], azd!.samples[(i + 1) * 2]);
+    let d = p2 - p1;
+    if (d > Math.PI) d -= 2 * Math.PI;
+    if (d < -Math.PI) d += 2 * Math.PI;
+    const f = (d / (2 * Math.PI)) * ctx.sampleRate;
+    if (Math.min(Math.abs(f - 3750), Math.abs(f - 6250)) > 100) outliers++;
+  }
+  check('FSK demod: instantaneous frequency is exactly the two tones mid-symbol (0 outliers)', outliers === 0, `outliers=${outliers}`);
+}
+{
+  const azp = analyticOf(pskA);
+  let pskEnvErr = 0;
+  for (let k = 0; k < 20; k++)
+    for (let i = k * 100 + 40; i < (k + 1) * 100 - 40; i++)
+      pskEnvErr = Math.max(pskEnvErr, Math.abs(envelopeAt(azp, i) - 1));
+  check('PSK demod: analytic envelope constant amp mid-symbol', pskEnvErr < 0.02, `err=${pskEnvErr.toFixed(4)}`);
+}
+{
+  const aza = analyticOf(askA);
+  const spbA = samplesPerSymbol(ctx.sampleRate, 1000, 1);
+  const symsA20 = symbolStream(1, 20, 2);
+  let askDemodOk = aza !== undefined;
+  let sawZero = false;
+  let sawAmp = false;
+  for (let k = 0; k < 20; k++) {
+    let s = 0;
+    let c = 0;
+    for (let i = k * spbA + 40; i < (k + 1) * spbA - 40; i++) {
+      s += envelopeAt(aza, i);
+      c++;
+    }
+    const mean = s / c;
+    if (symsA20[k] === 0) {
+      if (mean > 0.05) askDemodOk = false;
+      else sawZero = true;
+    } else {
+      if (Math.abs(mean - 1) > 0.05) askDemodOk = false;
+      else sawAmp = true;
+    }
+  }
+  check('ASK demod: per-symbol envelope means match the seeded bit stream ({0, amp}, both occur)', askDemodOk && sawZero && sawAmp);
+}
+{
+  const azq = analyticOf(qamA);
+  let qamEnvErr = 0;
+  for (let k = 0; k < 10; k++)
+    for (let i = k * 200 + 60; i < (k + 1) * 200 - 60; i++)
+      qamEnvErr = Math.max(qamEnvErr, Math.abs(envelopeAt(azq, i) - 1));
+  check('QAM demod: QPSK analytic envelope constant at the point magnitude 1 mid-symbol', qamEnvErr < 0.02, `err=${qamEnvErr.toFixed(4)}`);
+}
+{
+  const az16 = analyticOf(qam16);
+  const spb16 = samplesPerSymbol(ctx.sampleRate, 1000, 4);
+  const syms16 = symbolStream(1, Math.ceil(2000 / spb16), 16);
+  let qam16Ok = az16 !== undefined;
+  const magsSeen = new Set<number>();
+  for (let k = 0; k < Math.ceil(2000 / spb16); k++) {
+    const v = syms16[k];
+    const dI = v >> 2;
+    const dQ = v & 3;
+    const R = Math.hypot((2 * dI - 3) / 3 / Math.SQRT2, (2 * dQ - 3) / 3 / Math.SQRT2);
+    let s = 0;
+    let c = 0;
+    for (let i = k * spb16 + 60; i < (k + 1) * spb16 - 60; i++) {
+      s += envelopeAt(az16, i);
+      c++;
+    }
+    const mean = s / c;
+    if (Math.abs(mean - R) > 0.02) qam16Ok = false;
+    else magsSeen.add(Math.round(R * 1000));
+  }
+  check(
+    'QAM demod: 16-QAM per-symbol envelope mean matches the constellation point magnitude (all grid magnitudes occur)',
+    qam16Ok && magsSeen.has(1000) && magsSeen.has(745) && magsSeen.has(333),
+    `mags=${[...magsSeen].join(',')}`,
+  );
+}
+const askAmpNan = askOut(askParams({ amplitude: Number.NaN }));
+check('ASK NaN amplitude falls back to default', sameBuf(askAmpNan?.samples, askA?.samples));
+const askAmpNeg = askOut(askParams({ amplitude: -1 }));
+let askZeroOk = askAmpNeg !== undefined && askAmpNeg.samples.length === 4000;
+if (askAmpNeg) {
+  for (let i = 0; i < askAmpNeg.samples.length; i++) if (askAmpNeg.samples[i] !== 0) askZeroOk = false;
+}
+check('ASK negative amplitude clamps to 0 (all-zero output)', askZeroOk);
+const pskAmpNan = pskOut(pskParams({ amplitude: Number.NaN }));
+check('PSK NaN amplitude falls back to default', sameBuf(pskAmpNan?.samples, pskA?.samples));
+const pskAmpNeg = pskOut(pskParams({ amplitude: -1 }));
+let pskZeroOk = pskAmpNeg !== undefined && pskAmpNeg.samples.length === 4000;
+if (pskAmpNeg) {
+  for (let i = 0; i < pskAmpNeg.samples.length; i++) if (pskAmpNeg.samples[i] !== 0) pskZeroOk = false;
+}
+check('PSK negative amplitude clamps to 0 (all-zero output)', pskZeroOk);
+{
+  const tinyCtx = { sampleRate: 100000, duration: 1e-5 };
+  const tinyOk = (sig: Signal | undefined): boolean => {
+    if (!sig || sig.samples.length !== 2) return false;
+    for (let i = 0; i < sig.samples.length; i++) if (!Number.isFinite(sig.samples[i])) return false;
+    return true;
+  };
+  check('ASK tiny buffer n=1: finite, length 2', tinyOk(askOut(askParams(), tinyCtx)));
+  check('PSK tiny buffer n=1: finite, length 2', tinyOk(pskOut(pskParams(), tinyCtx)));
+  check('FSK tiny buffer n=1: finite, length 2', tinyOk(fskOut(fskParams(), tinyCtx)));
+}
+
 console.log('delay block:');
 check('delay registered', getBlock('delay') !== undefined);
 const delaySig = new Float32Array(4000);

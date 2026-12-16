@@ -960,7 +960,7 @@ the old `initial*` consts). Toolbar gained a **Reset** button (with a
 ```bash
 npm run lint                 # oxlint, must be clean (no comments in code)
 npm run build                # tsc -b && vite build
-npm run smoke                # engine smoke: 461 checks must pass
+npm run smoke                # engine smoke: 474 checks must pass
 npm run smoke:store          # store smoke: 36 checks must pass
 ```
 
