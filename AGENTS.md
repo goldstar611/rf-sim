@@ -72,7 +72,7 @@ npm run test:e2e    # Playwright browser tests (tests/e2e.spec.ts; auto-starts v
 - There is no test framework; both scripts are hand-rolled assertion suites
   with `check()` + non-zero exit on failure. Plain `node` fails on the
   extensionless imports, so both run through `npx -y tsx`.
-- `scripts/smoke.ts` (474 checks) asserts engine correctness (AM math vs
+- `scripts/smoke.ts` (473 checks) asserts engine correctness (AM math vs
   closed-form reference, ASK/PSK/FSK/QAM symbol-stream closed forms, cycle detection,
   partial graphs, FFT/STFT peaks and
   round-trips, domain mismatch, FFT vs naive-DFT reference, complex
@@ -205,10 +205,10 @@ peakNormalize keep their roles but act as pure gain/normalization on the
 message product; μ=1, normalize off gives the unity product
 `carrier·m`.
 | `fmModulator` | FM Modulator | `modulation`| carrier, message  | signal  | deviation (knob 0–25000 Hz, step 10, default 5000) — frequency sensitivity k_f: peak deviation = k_f × peak\|m\| |
-| `askSource` | ASK Source | `modulation` | –                | signal  | bitRate (knob, 10–50000 Hz, log, default 1000), amplitude (knob 0–2 V, default 1), carrierFreq (knob, 10–50000 Hz, log, default 5000), levels (select 2 (OOK)/4, default 2), seed (number, integer step 1, default 1) |
-| `pskSource` | PSK Source | `modulation` | –                | signal  | bitRate (knob, 10–50000 Hz, log, default 1000), amplitude (knob 0–2 V, default 1), carrierFreq (knob, 10–50000 Hz, log, default 5000), order (select 2 (BPSK)/4 (QPSK), default 2), seed (number, integer step 1, default 1) |
-| `fskSource` | FSK Source | `modulation` | –                | signal  | bitRate (knob, 10–50000 Hz, log, default 1000), amplitude (knob 0–2 V, default 1), carrierFreq (knob, 10–50000 Hz, log, default 5000 — center frequency), spacing (knob, 100–20000 Hz, step 10, default 2000 — tone separation; tones at f_c ± spacing/2), seed (number, integer step 1, default 1) |
-| `qamSource` | QAM Source | `modulation` | –                | signal  | bitRate (knob, 10–50000 Hz, log, default 1000), amplitude (knob 0–2 V, default 1 — peak constellation-point magnitude), carrierFreq (knob, 10–50000 Hz, log, default 5000), order (select 4 (QPSK)/16, default 4), seed (number, integer step 1, default 1) |
+| `askSource` | ASK Source | `modulation` | –                | signal  | bitRate (knob, 10–50000 Hz, log, default 1000), amplitude (knob 0–2 V, default 1), levels (select 2 (OOK)/4, default 2), seed (number, integer step 1, default 1) |
+| `pskSource` | PSK Source | `modulation` | –                | signal  | bitRate (knob, 10–50000 Hz, log, default 1000), amplitude (knob 0–2 V, default 1), order (select 2 (BPSK)/4 (QPSK), default 2), seed (number, integer step 1, default 1) |
+| `fskSource` | FSK Source | `modulation` | –                | signal  | bitRate (knob, 10–50000 Hz, log, default 1000), amplitude (knob 0–2 V, default 1), spacing (knob, 100–20000 Hz, step 10, default 2000 — tone separation; tones at ±spacing/2 around DC), seed (number, integer step 1, default 1) |
+| `qamSource` | QAM Source | `modulation` | –                | signal  | bitRate (knob, 10–50000 Hz, log, default 1000), amplitude (knob 0–2 V, default 1 — peak constellation-point magnitude), order (select 4 (QPSK)/16, default 4), seed (number, integer step 1, default 1) |
 | `noiseSource` | AWGN Source  | `noise`    | –                  | signal  | sigma (knob 0–2 V, step 0.01, default 0.3), seed (number, integer step 1, default 1) |
 | `resampler`   | Resampler    | `utility`  | signal             | signal  | –                                                                 |
 | `add`         | Add          | `utility`  | in A, in B (time)  | signal  | –                                                                 |
@@ -222,9 +222,11 @@ message product; μ=1, normalize off gives the unity product
 
 `squareSource` duty uses the `frac < duty` convention: duty 0 outputs all
 −amp, duty 100 all +amp — the DC level inverts between the extremes. The
-pure sources (`sineSource`, `squareSource`, `askSource`, `pskSource`,
-`fskSource`, `qamSource`, `noiseSource`) emit **real** signals: imaginary
-components are exactly zero and no `complex` flag is set.
+pure sources (`sineSource`, `squareSource`, `noiseSource`) emit **real**
+signals: imaginary components are exactly zero and no `complex` flag is set.
+The four digital-modulation sources (`askSource`, `pskSource`, `fskSource`,
+`qamSource`) emit **complex baseband** I/Q signals with `complex: true` —
+there is no internal carrier (see the baseband convention below).
 
 `askSource` is the first digital-modulation block (chord `m k`, keying): a
 pure source emitting **unipolar** amplitude-shift keying. Symbols
@@ -236,38 +238,38 @@ symbolRate = bitRate/log2(levels), and samples per symbol
 `spb = max(1, round(Fs·bitsPerSymbol/bitRate))` (`samplesPerSymbol` in the
 same module) — the clamp is required because at Fs = 2 kHz with bitRate =
 50 kHz the raw ratio is < 1 (rounds to 0 → division by zero / infinite loop
-without it). Output sample i is `a_k·sin(2π·f_c·i/Fs)` with
-k = floor(i/spb); the carrier phase is one continuous reference across the
-whole buffer (no per-symbol phase reset), and the last symbol may be
+without it). Output sample i is `a_k + j0` with k = floor(i/spb) — the
+symbol amplitude sits constant on the I component for the whole symbol
+(ASK is real amplitude; the Q component is exactly zero, but the signal
+still carries `complex: true` as I/Q data), and the last symbol may be
 truncated by the buffer end. Defensive fallbacks mirror the `fft` block's
 size/window pattern: levels ∉ {2, 4} → 2, bitRate ≤ 0 → 1000, NaN or
-non-integer seed → 1, NaN amplitude/carrierFreq → their defaults; amplitude
-is clamped ≥ 0. Real signal, no `complex` flag.
+non-integer seed → 1, NaN amplitude → its default; amplitude is clamped ≥ 0.
 
 `pskSource` is phase-shift keying (chord `m p`): a pure source emitting a
-**constant-envelope** carrier whose phase is set per symbol. Symbols
-v ∈ [0, order) come i.i.d. from the shared seeded mulberry32 via
+**constant-envelope** complex baseband signal whose phase is set per symbol.
+Symbols v ∈ [0, order) come i.i.d. from the shared seeded mulberry32 via
 `symbolStream` (`src/engine/digital.ts`, deterministic per seed) and map to
 phase offsets φ_v = 2π·v/order (natural binary mapping; order 2 → {0, π}
 BPSK, order 4 → {0, π/2, π, 3π/2} QPSK). `bitRate` is the **bit** rate:
 symbolRate = bitRate/log2(order), and samples per symbol
 `spb = max(1, round(Fs·bitsPerSymbol/bitRate))` (`samplesPerSymbol`, same
 clamp rationale as `askSource`). Output sample i is
-`amp·sin(2π·f_c·(i − k·spb)/Fs + φ_v)` with k = floor(i/spb) — the phase is
-**per-symbol referenced**: the carrier phase restarts at every symbol
-boundary (phase-continuous within a symbol, discontinuous across; the phase
-jumps ARE the modulation — do NOT accumulate phase across symbols). The
-first sample of the buffer is `amp·sin(φ_v0)` at i=0; the last symbol may be
-truncated by the buffer end. |y| peaks at amp regardless of symbol.
-Defensive fallbacks mirror `askSource`/`fft`: order ∉ {2, 4} → 2, bitRate ≤
-0 → 1000, NaN or non-integer seed → 1, NaN amplitude/carrierFreq → their
-defaults; amplitude is clamped ≥ 0. Real signal, no `complex` flag.
+`amp·e^{jφ_v}` with k = floor(i/spb) — i.e. I = amp·cos(φ_v), Q =
+amp·sin(φ_v), constant across the whole symbol. There is no carrier: the
+phase IS the symbol, and the phase jumps at symbol boundaries ARE the
+modulation (do NOT accumulate phase across symbols — each symbol sits at
+its own constellation point). |y| = amp at every sample regardless of
+symbol; the last symbol may be truncated by the buffer end. Defensive
+fallbacks mirror `askSource`/`fft`: order ∉ {2, 4} → 2, bitRate ≤ 0 → 1000,
+NaN or non-integer seed → 1, NaN amplitude → its default; amplitude is
+clamped ≥ 0. Complex baseband, `complex: true`.
 
 `fskSource` is binary frequency-shift keying (chord `m f`) — **continuous
 phase** FSK (CPFSK): a pure source emitting one of two tones,
-`f_low = max(0, f_c − spacing/2)` (space, symbol 0) or
-`f_high = f_c + spacing/2` (mark, symbol 1), with `carrierFreq` the center
-frequency and `spacing` the tone separation. Symbols v ∈ [0, 2) come i.i.d.
+`f_low = −spacing/2` (space, symbol 0) or `f_high = +spacing/2` (mark,
+symbol 1), with `spacing` the tone separation around DC (baseband — negative
+frequencies are valid, no clamping). Symbols v ∈ [0, 2) come i.i.d.
 from the shared seeded mulberry32 via `symbolStream`
 (`src/engine/digital.ts`, deterministic per seed). `bitRate` is the symbol
 rate here (binary: 1 bit/symbol), and `spb = max(1, round(Fs/bitRate))`
@@ -276,23 +278,21 @@ rate here (binary: 1 bit/symbol), and `spb = max(1, round(Fs/bitRate))`
 discontinuity** — the defining convention, in deliberate contrast to
 `pskSource`'s per-symbol phase reference: φ[0] = 0,
 φ[i] = φ[i−1] + 2π·f[i]/Fs (the step into sample i uses sample i's own tone),
-y[i] = amp·sin(φ[i]), computed incrementally in one loop (a Float64 `let phi`
-accumulator written into the Float32Array). So y[0] is always 0 and the
-waveform never jumps at a tone switch (smoke pins this two ways: a
-sample-to-sample jump bound of 1.1·2π·max(f)/Fs, and a bit-exact divergence
+y[i] = amp·e^{jφ[i]}, computed incrementally in one loop (a Float64 `let phi`
+accumulator written into the Float32Array). So y[0] is always (amp, 0) and
+the waveform never jumps at a tone switch (smoke pins this two ways: a
+sample-to-sample complex-jump bound of 1.1·2π·max|f|/Fs, and a divergence
 check against a reconstructed per-symbol phase-reference buffer at
-spacing = 2500, where the conventions differ by up to 2.0 in amplitude — at
-default params the tones happen to run an integer number of cycles per
-symbol, so the two conventions nearly coincide there; don't use default
-params to pin continuity). **Low-tone clamp policy:** knob ranges allow
-carrierFreq = 10 Hz with spacing = 20000 Hz (raw low tone −9990 Hz); the
-block clamps the low tone to 0 Hz (`max(0, f_c − spacing/2)`), so the space
-symbol freezes the phase instead of oscillating at a negative frequency (the
-mark tone is unaffected at f_c + spacing/2). The last symbol may be
+spacing = 2500 (tones ±1250 Hz, 1.25 cycles per symbol), where the
+accumulated phase drifts a quarter cycle per symbol and the two conventions
+diverge by up to the full chord of 2 — the smoke asserts complex distance
+> 0.5 at spacing 2500; at default params the tones happen to run an integer
+number of cycles per symbol, so the two conventions nearly coincide there;
+don't use default params to pin continuity). The last symbol may be
 truncated by the buffer end. Defensive fallbacks mirror `askSource`/`pskSource`:
 bitRate ≤ 0 → 1000, spacing ≤ 0 → 2000, NaN or non-integer seed → 1, NaN
-amplitude/carrierFreq → their defaults; amplitude is clamped ≥ 0. Real
-signal, no `complex` flag.
+amplitude → its default; amplitude is clamped ≥ 0. Complex baseband,
+`complex: true`.
 
 `qamSource` is quadrature amplitude modulation (chord `m q`): a pure source
 emitting a square-grid QAM signal, orders 4 (QPSK) and 16. Symbols
@@ -311,37 +311,29 @@ coordinate is divided by the constellation's maximum point magnitude √2
 (the corner (1,1), shared by both orders) and scaled by the amplitude knob,
 so the maximum point MAGNITUDE equals `amplitude`: QPSK points sit on the
 circle of radius amp, 16-QAM corners at amp, inner points at amp/3.
-**Upconversion (real output):** y[i] = amp·[I_k·cos(2π·f_c·i/Fs) −
-Q_k·sin(2π·f_c·i/Fs)] with k = floor(i/spb) — the standard
-Re{(I+jQ)·e^{j2πf_c·t}} form — with **one continuous carrier phase
-reference** across the whole buffer (same convention as `askSource`, no
-per-symbol phase reset; the amplitude/phase steps at symbol boundaries are
-the modulation), and the last symbol may be truncated by the buffer end.
-Envelope bound: |y[i]| ≤ amp·√(I_k² + Q_k²) ≤ amp for every sample. The QAM
-constellation lives in the cos/sin upconversion, not in the Signal — output
-is real, no `complex` flag. Defensive fallbacks mirror `pskSource`:
-order ∉ {4, 16} → 4, bitRate ≤ 0 → 1000, NaN or non-integer seed → 1, NaN
-amplitude/carrierFreq → their defaults; amplitude is clamped ≥ 0.
+**Output (complex baseband — the constellation IS the signal):**
+y[i] = amp·(I_k + j·Q_k) with k = floor(i/spb) — no upconversion, no carrier
+phase reference; the amplitude/phase steps at symbol boundaries are the
+modulation, and the last symbol may be truncated by the buffer end.
+Envelope bound: |y[i]| = amp·√(I_k² + Q_k²) ≤ amp for every sample (equality
+for QPSK at every sample — constant envelope). Defensive fallbacks mirror
+`pskSource`: order ∉ {4, 16} → 4, bitRate ≤ 0 → 1000, NaN or non-integer
+seed → 1, NaN amplitude → its default; amplitude is clamped ≥ 0. Complex
+baseband, `complex: true`.
 
-**Passband convention (digital-modulation sources):** all four digital
-sources emit a **real passband** signal — the complex baseband data
-(constellation point, symbol phase, or tone) is upconverted onto the
-carrier and only the real part is kept. Concretely: a real signal's
-spectrum is conjugate-symmetric (X(−f) = X*(f)), so the band around +f_c
-holds the actual data spectrum and the band around −f_c is its redundant
-mirror — no information is lost by displaying real spectra at 0…Fs/2
-(which is why `FrequencyPlot` does exactly that, while complex/analytic
-signals need the full 0…Fs band). Consequences worth knowing: the analytic
-signal `z = y + jH(y)` of a passband signal equals (baseband point)·e^{jωt},
-so |z| is the constellation-point magnitude / carrier amplitude per symbol
-(constant for PSK/FSK, varying for ASK/QAM — this is what the smoke
-demodulation cross-checks assert), and coherent detection is
-`multiply` by the carrier (complex product shifts +f_c to DC and the mirror
-to −2f_c) followed by `lowpassFilter` to recover I+jQ. A future
-complex-output variant (constellation in the `Signal` itself with
-`complex: true`, baseband or analytic passband) stays possible — the
-complex engine supports it; the constellation graph `g c` and OFDM are the
-planned consumers.
+**Baseband convention (digital-modulation sources):** all four digital
+sources emit a **complex baseband** I/Q signal (`complex: true`) — the
+constellation point, symbol phase, or tone IS the signal; there is no
+internal carrier and no `carrierFreq` param (removed when the blocks were
+converted from real passband output). Consequences worth knowing: complex
+spectra are NOT conjugate-symmetric, so `FrequencyPlot` shows the full
+0…Fs band for them (the 0…Fs/2 view is lossless only for real signals);
+ASK is the degenerate case — unipolar real amplitude lives entirely on the
+I component (Q exactly zero) but still carries the flag. To transmit, a
+future passband stage would upconvert externally (the engine has no complex
+exponential source yet — `multiply` with a real `sineSource` gives Re{z·cos},
+not Re{z·e^{jωt}}); the constellation graph `g c` and OFDM consume the
+baseband form directly.
 
 The `add` block sums two time-domain signals sample-wise (same convention as
 other multi-input blocks: output length is the shorter of the two inputs,
@@ -608,8 +600,9 @@ phase noise shipped); sync
 equalizer; graph `g c` constellation / `g e` eye diagram / `g m` meter
 ( `g w` waterfall shipped); utility `u m` multiply / `u g` gain / `u h`
 analytic signal (shipped). The complex (I/Q) time-domain `Signal` layout is
-now in place (interleaved re/im + `complex` flag), so constellation/eye/
-OFDM are unblocked (QAM shipped first as a real-output block); colored
+now in place (interleaved re/im + `complex` flag), and the four digital
+sources emit complex baseband directly, so constellation/eye/OFDM are
+unblocked (QAM shipped first); colored
 noise, filters, and channel impairments work on the complex engine.
 
 ## Conventions & gotchas

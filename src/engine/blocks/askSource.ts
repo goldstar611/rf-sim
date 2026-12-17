@@ -18,7 +18,6 @@ const askSource: BlockDef = {
   params: [
     { key: 'bitRate', label: 'Bit Rate', kind: 'knob', default: 1000, min: 10, max: 50000, unit: 'Hz', log: true },
     { key: 'amplitude', label: 'Amp', kind: 'knob', default: 1, min: 0, max: 2, step: 0.01, unit: 'V' },
-    { key: 'carrierFreq', label: 'Carrier', kind: 'knob', default: 5000, min: 10, max: 50000, unit: 'Hz', log: true },
     {
       key: 'levels',
       label: 'Levels',
@@ -39,7 +38,6 @@ const askSource: BlockDef = {
     const br = num(params, 'bitRate', 1000);
     const bitRate = br > 0 ? br : 1000;
     const amp = Math.max(0, num(params, 'amplitude', 1));
-    const fc = num(params, 'carrierFreq', 5000);
     const levels = askLevels(params);
     const seedRaw = num(params, 'seed', 1);
     const seed = Number.isInteger(seedRaw) ? seedRaw : 1;
@@ -48,12 +46,10 @@ const askSource: BlockDef = {
     const n = Math.max(1, Math.round(ctx.sampleRate * ctx.duration));
     const symbols = symbolStream(seed, Math.ceil(n / spb), levels);
     const samples = new Float32Array(n * 2);
-    const w = (2 * Math.PI * fc) / ctx.sampleRate;
     for (let i = 0; i < n; i++) {
-      const a = (amp * symbols[Math.floor(i / spb)]) / (levels - 1);
-      samples[i * 2] = a * Math.sin(w * i);
+      samples[i * 2] = (amp * symbols[Math.floor(i / spb)]) / (levels - 1);
     }
-    return { signal: { samples, sampleRate: ctx.sampleRate, duration: n / ctx.sampleRate } };
+    return { signal: { samples, sampleRate: ctx.sampleRate, duration: n / ctx.sampleRate, complex: true } };
   },
 };
 

@@ -18,7 +18,6 @@ const qamSource: BlockDef = {
   params: [
     { key: 'bitRate', label: 'Bit Rate', kind: 'knob', default: 1000, min: 10, max: 50000, unit: 'Hz', log: true },
     { key: 'amplitude', label: 'Amp', kind: 'knob', default: 1, min: 0, max: 2, step: 0.01, unit: 'V' },
-    { key: 'carrierFreq', label: 'Carrier', kind: 'knob', default: 5000, min: 10, max: 50000, unit: 'Hz', log: true },
     {
       key: 'order',
       label: 'Order',
@@ -39,7 +38,6 @@ const qamSource: BlockDef = {
     const br = num(params, 'bitRate', 1000);
     const bitRate = br > 0 ? br : 1000;
     const amp = Math.max(0, num(params, 'amplitude', 1));
-    const fc = num(params, 'carrierFreq', 5000);
     const order = qamOrder(params);
     const seedRaw = num(params, 'seed', 1);
     const seed = Number.isInteger(seedRaw) ? seedRaw : 1;
@@ -55,14 +53,12 @@ const qamSource: BlockDef = {
       pts[v * 2 + 1] = (2 * dQ - 3) / 3 / Math.SQRT2;
     }
     const samples = new Float32Array(n * 2);
-    const w = (2 * Math.PI * fc) / ctx.sampleRate;
     for (let i = 0; i < n; i++) {
       const k = Math.floor(i / spb);
-      const I = pts[symbols[k] * 2];
-      const Q = pts[symbols[k] * 2 + 1];
-      samples[i * 2] = amp * (I * Math.cos(w * i) - Q * Math.sin(w * i));
+      samples[i * 2] = amp * pts[symbols[k] * 2];
+      samples[i * 2 + 1] = amp * pts[symbols[k] * 2 + 1];
     }
-    return { signal: { samples, sampleRate: ctx.sampleRate, duration: n / ctx.sampleRate } };
+    return { signal: { samples, sampleRate: ctx.sampleRate, duration: n / ctx.sampleRate, complex: true } };
   },
 };
 

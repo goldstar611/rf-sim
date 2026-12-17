@@ -1805,10 +1805,10 @@ check(
   'askSource default params sane',
   askDefaults.bitRate === 1000 &&
     askDefaults.amplitude === 1 &&
-    askDefaults.carrierFreq === 5000 &&
     askDefaults.levels === '2' &&
     askDefaults.seed === 1,
 );
+check('askSource has no carrierFreq param (complex baseband)', !('carrierFreq' in askDefaults));
 const sameBuf = (a: ArrayLike<number> | undefined, b: ArrayLike<number> | undefined): boolean => {
   if (!a || !b || a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
@@ -1829,26 +1829,27 @@ check(
   'ASK output rate/duration per engine contract',
   askA !== undefined && askA.sampleRate === ctx.sampleRate && askA.duration === 2000 / ctx.sampleRate,
 );
-check('ASK output is real (complex flag absent)', askA !== undefined && askA.complex === undefined);
+check('ASK output is complex baseband (complex flag true)', askA !== undefined && askA.complex === true);
 let askImagZero = true;
+let askRealNonNeg = true;
 let askAllFinite = true;
 if (askA) {
   for (let i = 0; i < askA.samples.length; i++) {
     if (!Number.isFinite(askA.samples[i])) askAllFinite = false;
     if (i % 2 === 1 && askA.samples[i] !== 0) askImagZero = false;
+    if (i % 2 === 0 && askA.samples[i] < 0) askRealNonNeg = false;
   }
 }
-check('ASK imag components exactly zero', askImagZero);
+check('ASK imag components exactly zero (unipolar amplitude lives on I)', askImagZero);
+check('ASK real components non-negative (unipolar)', askRealNonNeg);
 check('ASK all samples finite', askAllFinite);
 {
   const n = 2000;
   const spb = samplesPerSymbol(ctx.sampleRate, 1000, 1);
   const syms = symbolStream(1, Math.ceil(n / spb), 2);
-  const w = (2 * Math.PI * 5000) / ctx.sampleRate;
   const expected = new Float32Array(n * 2);
   for (let i = 0; i < n; i++) {
-    const a = (1 * syms[Math.floor(i / spb)]) / (2 - 1);
-    expected[i * 2] = a * Math.sin(w * i);
+    expected[i * 2] = (1 * syms[Math.floor(i / spb)]) / (2 - 1);
   }
   check('ASK levels=2 matches closed form exactly', sameBuf(askA?.samples, expected));
 }
@@ -1857,15 +1858,13 @@ const ask4 = askOut(askParams({ levels: '4' }));
   const n = 2000;
   const spb = samplesPerSymbol(ctx.sampleRate, 1000, 2);
   const syms = symbolStream(1, Math.ceil(n / spb), 4);
-  const w = (2 * Math.PI * 5000) / ctx.sampleRate;
   const expected = new Float32Array(n * 2);
   for (let i = 0; i < n; i++) {
-    const a = (1 * syms[Math.floor(i / spb)]) / (4 - 1);
-    expected[i * 2] = a * Math.sin(w * i);
+    expected[i * 2] = (1 * syms[Math.floor(i / spb)]) / (4 - 1);
   }
   check('ASK levels=4 matches closed form exactly', sameBuf(ask4?.samples, expected));
 }
-const askEnvelopeOk = (
+const askSymbolOk = (
   sig: Signal | undefined,
   spb: number,
   symbolCount: number,
@@ -1876,12 +1875,20 @@ const askEnvelopeOk = (
   const found = new Set<number>();
   const nSamples = sig.samples.length >> 1;
   for (let k = 0; k < symbolCount; k++) {
-    let peak = 0;
     const end = Math.min((k + 1) * spb, nSamples);
-    for (let i = k * spb; i < end; i++) peak = Math.max(peak, Math.abs(sig.samples[i * 2]));
     let match = -1;
     for (const lv of allowed) {
-      if (Math.abs(peak - lv * amp) < 1e-3) match = lv;
+      let constant = true;
+      for (let i = k * spb; i < end; i++) {
+        if (sig.samples[i * 2 + 1] !== 0 || Math.abs(sig.samples[i * 2] - lv * amp) > 1e-6) {
+          constant = false;
+          break;
+        }
+      }
+      if (constant) {
+        match = lv;
+        break;
+      }
     }
     if (match < 0) return false;
     found.add(match);
@@ -1889,12 +1896,12 @@ const askEnvelopeOk = (
   return found.size === allowed.length;
 };
 check(
-  'ASK levels=2 per-symbol peaks in {0, amp} and both occur (seed 1)',
-  askEnvelopeOk(askA, 100, 20, [0, 1], 1),
+  'ASK levels=2 per-symbol value constant at {0, amp} and both occur (seed 1)',
+  askSymbolOk(askA, 100, 20, [0, 1], 1),
 );
 check(
-  'ASK levels=4 per-symbol peaks in {0, amp/3, 2amp/3, amp} and all occur (seed 1)',
-  askEnvelopeOk(ask4, 200, 10, [0, 1 / 3, 2 / 3, 1], 1),
+  'ASK levels=4 per-symbol value constant at {0, amp/3, 2amp/3, amp} and all occur (seed 1)',
+  askSymbolOk(ask4, 200, 10, [0, 1 / 3, 2 / 3, 1], 1),
 );
 const ctxLowFs = { sampleRate: 2000, duration: 0.02 };
 const askFast = askOut(askParams({ bitRate: 50000 }), ctxLowFs);
@@ -1958,10 +1965,10 @@ check(
   'pskSource default params sane',
   pskDefaults.bitRate === 1000 &&
     pskDefaults.amplitude === 1 &&
-    pskDefaults.carrierFreq === 5000 &&
     pskDefaults.order === '2' &&
     pskDefaults.seed === 1,
 );
+check('pskSource has no carrierFreq param (complex baseband)', !('carrierFreq' in pskDefaults));
 const pskParams = (over: Record<string, ParamValue> = {}) => ({ ...pskDefaults, ...over });
 const pskOut = (p: Record<string, ParamValue>, c: EngineContext = ctx): Signal | undefined => {
   const o = pskDef.process({}, p, c).signal;
@@ -1977,27 +1984,23 @@ check(
   'PSK output rate/duration per engine contract',
   pskA !== undefined && pskA.sampleRate === ctx.sampleRate && pskA.duration === 2000 / ctx.sampleRate,
 );
-check('PSK output is real (complex flag absent)', pskA !== undefined && pskA.complex === undefined);
-let pskImagZero = true;
+check('PSK output is complex baseband (complex flag true)', pskA !== undefined && pskA.complex === true);
 let pskAllFinite = true;
 if (pskA) {
   for (let i = 0; i < pskA.samples.length; i++) {
     if (!Number.isFinite(pskA.samples[i])) pskAllFinite = false;
-    if (i % 2 === 1 && pskA.samples[i] !== 0) pskImagZero = false;
   }
 }
-check('PSK imag components exactly zero', pskImagZero);
 check('PSK all samples finite', pskAllFinite);
 {
   const n = 2000;
   const spb = samplesPerSymbol(ctx.sampleRate, 1000, 1);
   const syms = symbolStream(1, Math.ceil(n / spb), 2);
-  const w = (2 * Math.PI * 5000) / ctx.sampleRate;
   const expected = new Float32Array(n * 2);
   for (let i = 0; i < n; i++) {
-    const k = Math.floor(i / spb);
-    const phi = (2 * Math.PI * syms[k]) / 2;
-    expected[i * 2] = Math.sin(w * (i - k * spb) + phi);
+    const phi = (2 * Math.PI * syms[Math.floor(i / spb)]) / 2;
+    expected[i * 2] = 1 * Math.cos(phi);
+    expected[i * 2 + 1] = 1 * Math.sin(phi);
   }
   check('PSK order=2 matches closed form exactly', sameBuf(pskA?.samples, expected));
 }
@@ -2006,12 +2009,11 @@ const psk4 = pskOut(pskParams({ order: '4' }));
   const n = 2000;
   const spb = samplesPerSymbol(ctx.sampleRate, 1000, 2);
   const syms = symbolStream(1, Math.ceil(n / spb), 4);
-  const w = (2 * Math.PI * 5000) / ctx.sampleRate;
   const expected = new Float32Array(n * 2);
   for (let i = 0; i < n; i++) {
-    const k = Math.floor(i / spb);
-    const phi = (2 * Math.PI * syms[k]) / 4;
-    expected[i * 2] = Math.sin(w * (i - k * spb) + phi);
+    const phi = (2 * Math.PI * syms[Math.floor(i / spb)]) / 4;
+    expected[i * 2] = 1 * Math.cos(phi);
+    expected[i * 2 + 1] = 1 * Math.sin(phi);
   }
   check('PSK order=4 matches closed form exactly', sameBuf(psk4?.samples, expected));
 }
@@ -2020,34 +2022,23 @@ const psk4 = pskOut(pskParams({ order: '4' }));
   const spb = samplesPerSymbol(ctx.sampleRate, 1500, 1);
   const psk1500 = pskOut(pskParams({ bitRate: 1500 }));
   const syms = symbolStream(1, Math.ceil(n / spb), 2);
-  const w = (2 * Math.PI * 5000) / ctx.sampleRate;
   const expected = new Float32Array(n * 2);
   for (let i = 0; i < n; i++) {
-    const k = Math.floor(i / spb);
-    const phi = (2 * Math.PI * syms[k]) / 2;
-    expected[i * 2] = Math.sin(w * (i - k * spb) + phi);
+    const phi = (2 * Math.PI * syms[Math.floor(i / spb)]) / 2;
+    expected[i * 2] = 1 * Math.cos(phi);
+    expected[i * 2 + 1] = 1 * Math.sin(phi);
   }
   check('PSK bitRate=1500 (spb=67) matches per-symbol closed form exactly', sameBuf(psk1500?.samples, expected));
 }
-const pskEnvelopeOk = (sig: Signal | undefined, spb: number, symbolCount: number, amp: number): boolean => {
+const pskEnvelopeOk = (sig: Signal | undefined, amp: number): boolean => {
   if (!sig) return false;
-  const nSamples = sig.samples.length >> 1;
-  for (let k = 0; k < symbolCount; k++) {
-    let peak = 0;
-    const end = Math.min((k + 1) * spb, nSamples);
-    for (let i = k * spb; i < end; i++) peak = Math.max(peak, Math.abs(sig.samples[i * 2]));
-    if (Math.abs(peak - amp) > 1e-6 || peak > amp + 1e-9) return false;
+  for (let i = 0; i < sig.samples.length; i += 2) {
+    if (Math.abs(Math.hypot(sig.samples[i], sig.samples[i + 1]) - amp) > 1e-6) return false;
   }
   return true;
 };
-check(
-  'PSK order=2 constant envelope: every symbol peaks at amp (carrier 5 kHz lands a sample on the peak)',
-  pskEnvelopeOk(pskA, 100, 20, 1),
-);
-check(
-  'PSK order=4 constant envelope: every symbol peaks at amp',
-  pskEnvelopeOk(psk4, 200, 10, 1),
-);
+check('PSK order=2 constant envelope: |y| = amp at every sample', pskEnvelopeOk(pskA, 1));
+check('PSK order=4 constant envelope: |y| = amp at every sample', pskEnvelopeOk(psk4, 1));
 {
   const syms = symbolStream(1, 20, 2);
   let k = -1;
@@ -2055,10 +2046,12 @@ check(
   let boundaryOk = k > 0;
   if (pskA && k > 0) {
     const b = k * 100;
-    boundaryOk = boundaryOk && Math.abs(pskA.samples[b * 2] - Math.sin(Math.PI)) < 1e-6;
-    boundaryOk = boundaryOk && Math.abs(pskA.samples[(b + 5) * 2] - Math.sin(Math.PI / 2 + Math.PI)) < 1e-6;
+    boundaryOk = boundaryOk && Math.abs(pskA.samples[b * 2] - Math.cos(Math.PI)) < 1e-6;
+    boundaryOk = boundaryOk && Math.abs(pskA.samples[b * 2 + 1] - Math.sin(Math.PI)) < 1e-6;
+    boundaryOk = boundaryOk && Math.abs(pskA.samples[(b + 5) * 2] - Math.cos(Math.PI)) < 1e-6;
+    boundaryOk = boundaryOk && Math.abs(pskA.samples[(b + 5) * 2 + 1] - Math.sin(Math.PI)) < 1e-6;
   }
-  check('PSK BPSK 0->1 boundary restarts phase at pi (y ~ 0 at boundary, -amp five samples in)', boundaryOk);
+  check('PSK BPSK 0->1 boundary: the new symbol holds phase pi for its whole duration (-amp on I, ~0 on Q)', boundaryOk);
 }
 const pskFast2 = pskOut(pskParams({ bitRate: 50000 }), ctxLowFs);
 let pskFast2Ok = pskFast2 !== undefined && pskFast2.samples.length === 80;
@@ -2112,10 +2105,10 @@ check(
   'fskSource default params sane',
   fskDefaults.bitRate === 1000 &&
     fskDefaults.amplitude === 1 &&
-    fskDefaults.carrierFreq === 5000 &&
     fskDefaults.spacing === 2000 &&
     fskDefaults.seed === 1,
 );
+check('fskSource has no carrierFreq param (complex baseband)', !('carrierFreq' in fskDefaults));
 const fskParams = (over: Record<string, ParamValue> = {}) => ({ ...fskDefaults, ...over });
 const fskOut = (p: Record<string, ParamValue>, c: EngineContext = ctx): Signal | undefined => {
   const o = fskDef.process({}, p, c).signal;
@@ -2131,40 +2124,43 @@ check(
   'FSK output rate/duration per engine contract',
   fskA !== undefined && fskA.sampleRate === ctx.sampleRate && fskA.duration === 2000 / ctx.sampleRate,
 );
-check('FSK output is real (complex flag absent)', fskA !== undefined && fskA.complex === undefined);
-let fskImagZero = true;
+check('FSK output is complex baseband (complex flag true)', fskA !== undefined && fskA.complex === true);
 let fskAllFinite = true;
 if (fskA) {
   for (let i = 0; i < fskA.samples.length; i++) {
     if (!Number.isFinite(fskA.samples[i])) fskAllFinite = false;
-    if (i % 2 === 1 && fskA.samples[i] !== 0) fskImagZero = false;
   }
 }
-check('FSK imag components exactly zero', fskImagZero);
 check('FSK all samples finite', fskAllFinite);
+check('FSK starts at phase 0: y[0] = (amp, 0)', fskA !== undefined && fskA.samples[0] === 1 && fskA.samples[1] === 0);
 {
   const n = 2000;
   const spb = samplesPerSymbol(ctx.sampleRate, 1000, 1);
   const syms = symbolStream(1, Math.ceil(n / spb), 2);
-  const wLow = (2 * Math.PI * 4000) / ctx.sampleRate;
-  const wHigh = (2 * Math.PI * 6000) / ctx.sampleRate;
+  const wLow = (2 * Math.PI * (-2000 / 2)) / ctx.sampleRate;
+  const wHigh = (2 * Math.PI * (2000 / 2)) / ctx.sampleRate;
   const expected = new Float32Array(n * 2);
   let phi = 0;
   for (let i = 0; i < n; i++) {
     if (i > 0) phi += syms[Math.floor(i / spb)] === 1 ? wHigh : wLow;
-    expected[i * 2] = Math.sin(phi);
+    expected[i * 2] = 1 * Math.cos(phi);
+    expected[i * 2 + 1] = 1 * Math.sin(phi);
   }
-  check('FSK default params match continuous-phase closed form exactly', sameBuf(fskA?.samples, expected));
+  check('FSK default params match continuous-phase baseband closed form exactly', sameBuf(fskA?.samples, expected));
 }
 {
   const n = 2000;
   let maxJump = 0;
   if (fskA) {
-    for (let i = 1; i < n; i++) maxJump = Math.max(maxJump, Math.abs(fskA.samples[i * 2] - fskA.samples[(i - 1) * 2]));
+    for (let i = 1; i < n; i++) {
+      const dre = fskA.samples[i * 2] - fskA.samples[(i - 1) * 2];
+      const dim = fskA.samples[i * 2 + 1] - fskA.samples[(i - 1) * 2 + 1];
+      maxJump = Math.max(maxJump, Math.hypot(dre, dim));
+    }
   }
-  const bound = (1.1 * 2 * Math.PI * 6000) / ctx.sampleRate;
+  const bound = (1.1 * 2 * Math.PI * 1000) / ctx.sampleRate;
   check(
-    'FSK default params: every sample-to-sample jump within the single-step phase bound',
+    'FSK default params: every sample-to-sample complex jump within the single-step phase bound',
     maxJump <= bound,
     `max=${maxJump.toFixed(4)} bound=${bound.toFixed(4)}`,
   );
@@ -2177,26 +2173,35 @@ check('FSK all samples finite', fskAllFinite);
   const disc = new Float32Array(n * 2);
   for (let i = 0; i < n; i++) {
     const k = Math.floor(i / spb);
-    const f = syms[k] === 1 ? 6250 : 3750;
-    disc[i * 2] = Math.sin((2 * Math.PI * f * (i - k * spb)) / ctx.sampleRate);
+    const f = syms[k] === 1 ? 1250 : -1250;
+    const psi = (2 * Math.PI * f * (i - k * spb)) / ctx.sampleRate;
+    disc[i * 2] = Math.cos(psi);
+    disc[i * 2 + 1] = Math.sin(psi);
   }
   let maxDiff = 0;
   if (fskDiv) {
-    for (let i = 0; i < n; i++) maxDiff = Math.max(maxDiff, Math.abs(fskDiv.samples[i * 2] - disc[i * 2]));
+    for (let i = 0; i < n; i++) {
+      const dre = fskDiv.samples[i * 2] - disc[i * 2];
+      const dim = fskDiv.samples[i * 2 + 1] - disc[i * 2 + 1];
+      maxDiff = Math.max(maxDiff, Math.hypot(dre, dim));
+    }
   }
   check(
-    'FSK spacing=2500 (tones 3750/6250) diverges from a per-symbol phase-reference reconstruction',
+    'FSK spacing=2500 (tones -1250/+1250) diverges from a per-symbol phase-reference reconstruction',
     maxDiff > 0.5,
     `maxDiff=${maxDiff.toFixed(4)}`,
   );
   let k = -1;
   for (let j = 1; j < syms.length; j++) if (syms[j - 1] !== syms[j]) { k = j; break; }
-  const bound = (1.1 * 2 * Math.PI * 6250) / ctx.sampleRate;
+  const bound = (1.1 * 2 * Math.PI * 1250) / ctx.sampleRate;
   let boundaryOk = k > 0 && fskDiv !== undefined;
   if (fskDiv && k > 0) {
     const b = k * spb;
-    const actJump = Math.abs(fskDiv.samples[b * 2] - fskDiv.samples[(b - 1) * 2]);
-    const discJump = Math.abs(disc[b * 2] - disc[(b - 1) * 2]);
+    const actJump = Math.hypot(
+      fskDiv.samples[b * 2] - fskDiv.samples[(b - 1) * 2],
+      fskDiv.samples[b * 2 + 1] - fskDiv.samples[(b - 1) * 2 + 1],
+    );
+    const discJump = Math.hypot(disc[b * 2] - disc[(b - 1) * 2], disc[b * 2 + 1] - disc[(b - 1) * 2 + 1]);
     boundaryOk = actJump <= bound && discJump > 0.5;
   }
   check(
@@ -2206,36 +2211,29 @@ check('FSK all samples finite', fskAllFinite);
 }
 {
   const fsSpec = 131072;
-  const fskSpec = fskOut(fskParams({ bitRate: 1024, carrierFreq: 5120, spacing: 2048 }), {
+  const fskSpec = fskOut(fskParams({ bitRate: 1024, spacing: 2560 }), {
     sampleRate: fsSpec,
     duration: 0.02,
   });
   const M = 2048;
   let gArg = -1;
   let gMax = 0;
-  let peak64 = 0;
-  let peak96 = 0;
-  let peak80 = 0;
+  let peakLow = 0;
+  let peakHigh = 0;
   if (fskSpec && fskSpec.samples.length >= M * 2) {
     const reim = new Float32Array(M * 2);
-    for (let i = 0; i < M; i++) reim[i * 2] = fskSpec.samples[i * 2];
+    for (let i = 0; i < M * 2; i++) reim[i] = fskSpec.samples[i];
     fftInPlace(reim, -1);
-    const mags = new Float64Array(M / 2 + 1);
-    for (let k = 0; k <= M / 2; k++) mags[k] = Math.hypot(reim[k * 2], reim[k * 2 + 1]);
-    for (let k = 0; k < mags.length; k++) if (mags[k] > gMax) { gMax = mags[k]; gArg = k; }
-    for (let k = 60; k <= 68; k++) peak64 = Math.max(peak64, mags[k]);
-    for (let k = 92; k <= 100; k++) peak96 = Math.max(peak96, mags[k]);
-    for (let k = 76; k <= 84; k++) peak80 = Math.max(peak80, mags[k]);
+    const mags = new Float64Array(M);
+    for (let k = 0; k < M; k++) mags[k] = Math.hypot(reim[k * 2], reim[k * 2 + 1]);
+    for (let k = 0; k < M; k++) if (mags[k] > gMax) { gMax = mags[k]; gArg = k; }
+    for (let k = 17; k <= 23; k++) peakLow = Math.max(peakLow, mags[k]);
+    for (let k = 2025; k <= 2031; k++) peakHigh = Math.max(peakHigh, mags[k]);
   }
   check(
-    'FSK spectrum: global max within 3 bins of a tone (4096/6144 Hz) and both tones above 0.5x peak',
-    gMax > 0 && (Math.abs(gArg - 64) <= 3 || Math.abs(gArg - 96) <= 3) && peak64 > 0.5 * gMax && peak96 > 0.5 * gMax,
-    `gArg=${gArg} peak64=${peak64.toFixed(2)} peak96=${peak96.toFixed(2)}`,
-  );
-  check(
-    'FSK spectrum quiet near the carrier center (5120 Hz, bin 80 +-4 below 0.15x peak)',
-    gMax > 0 && peak80 < 0.15 * gMax,
-    `peak80=${peak80.toFixed(2)}`,
+    'FSK spectrum: global max within 3 bins of a tone (-1280/+1280 Hz = bins 20/2028) and both tones above 0.5x peak',
+    gMax > 0 && (Math.abs(gArg - 20) <= 3 || Math.abs(gArg - 2028) <= 3) && peakLow > 0.5 * gMax && peakHigh > 0.5 * gMax,
+    `gArg=${gArg} peakLow=${peakLow.toFixed(2)} peakHigh=${peakHigh.toFixed(2)}`,
   );
 }
 const fskFast = fskOut(fskParams({ bitRate: 50000 }), ctxLowFs);
@@ -2245,23 +2243,25 @@ if (fskFast) {
 }
 check('FSK spb clamps to 1 at Fs=2 kHz / bitRate=50 kHz (finite, correct length)', fskFastOk);
 {
-  const fskClamp = fskOut(fskParams({ carrierFreq: 10, spacing: 20000 }));
-  let clampOk = fskClamp !== undefined && fskClamp.samples.length === 4000;
-  if (fskClamp) {
-    for (let i = 0; i < fskClamp.samples.length; i++) if (!Number.isFinite(fskClamp.samples[i])) clampOk = false;
+  const fskWide = fskOut(fskParams({ spacing: 20000 }));
+  let wideOk = fskWide !== undefined && fskWide.samples.length === 4000;
+  if (fskWide) {
+    for (let i = 0; i < fskWide.samples.length; i++) if (!Number.isFinite(fskWide.samples[i])) wideOk = false;
   }
-  check('FSK low-tone clamp (carrierFreq=10, spacing=20000): finite output', clampOk);
+  check('FSK spacing=20000 (tones -10000/+10000 Hz): finite output', wideOk);
   const n = 2000;
   const spb = samplesPerSymbol(ctx.sampleRate, 1000, 1);
   const syms = symbolStream(1, Math.ceil(n / spb), 2);
-  const wHigh = (2 * Math.PI * 10010) / ctx.sampleRate;
+  const wLow = (2 * Math.PI * (-20000 / 2)) / ctx.sampleRate;
+  const wHigh = (2 * Math.PI * (20000 / 2)) / ctx.sampleRate;
   const expected = new Float32Array(n * 2);
   let phi = 0;
   for (let i = 0; i < n; i++) {
-    if (i > 0) phi += syms[Math.floor(i / spb)] === 1 ? wHigh : 0;
-    expected[i * 2] = Math.sin(phi);
+    if (i > 0) phi += syms[Math.floor(i / spb)] === 1 ? wHigh : wLow;
+    expected[i * 2] = Math.cos(phi);
+    expected[i * 2 + 1] = Math.sin(phi);
   }
-  check('FSK low-tone clamp holds the space tone at 0 Hz (closed form with fLow=0)', sameBuf(fskClamp?.samples, expected));
+  check('FSK spacing=20000 keeps the negative space tone at -10 kHz (no clamp at baseband)', sameBuf(fskWide?.samples, expected));
 }
 const fskSpNan = fskOut(fskParams({ spacing: Number.NaN }));
 check('FSK NaN spacing falls back to default', sameBuf(fskSpNan?.samples, fskA?.samples));
@@ -2313,10 +2313,10 @@ check(
   'qamSource default params sane',
   qamDefaults.bitRate === 1000 &&
     qamDefaults.amplitude === 1 &&
-    qamDefaults.carrierFreq === 5000 &&
     qamDefaults.order === '4' &&
     qamDefaults.seed === 1,
 );
+check('qamSource has no carrierFreq param (complex baseband)', !('carrierFreq' in qamDefaults));
 const qamParams = (over: Record<string, ParamValue> = {}) => ({ ...qamDefaults, ...over });
 const qamOut = (p: Record<string, ParamValue>, c: EngineContext = ctx): Signal | undefined => {
   const o = qamDef.process({}, p, c).signal;
@@ -2332,30 +2332,25 @@ check(
   'QAM output rate/duration per engine contract',
   qamA !== undefined && qamA.sampleRate === ctx.sampleRate && qamA.duration === 2000 / ctx.sampleRate,
 );
-check('QAM output is real (complex flag absent)', qamA !== undefined && qamA.complex === undefined);
-let qamImagZero = true;
+check('QAM output is complex baseband (complex flag true)', qamA !== undefined && qamA.complex === true);
 let qamAllFinite = true;
 if (qamA) {
   for (let i = 0; i < qamA.samples.length; i++) {
     if (!Number.isFinite(qamA.samples[i])) qamAllFinite = false;
-    if (i % 2 === 1 && qamA.samples[i] !== 0) qamImagZero = false;
   }
 }
-check('QAM imag components exactly zero', qamImagZero);
 check('QAM all samples finite', qamAllFinite);
 {
   const n = 2000;
   const spb = samplesPerSymbol(ctx.sampleRate, 1000, 2);
   const syms = symbolStream(1, Math.ceil(n / spb), 4);
-  const w = (2 * Math.PI * 5000) / ctx.sampleRate;
   const expected = new Float32Array(n * 2);
   for (let i = 0; i < n; i++) {
     const v = syms[Math.floor(i / spb)];
     const dI = (v >> 1) * 3;
     const dQ = (v & 1) * 3;
-    const I = ((2 * dI - 3) / 3) / Math.SQRT2;
-    const Q = ((2 * dQ - 3) / 3) / Math.SQRT2;
-    expected[i * 2] = 1 * (I * Math.cos(w * i) - Q * Math.sin(w * i));
+    expected[i * 2] = 1 * ((2 * dI - 3) / 3) / Math.SQRT2;
+    expected[i * 2 + 1] = 1 * ((2 * dQ - 3) / 3) / Math.SQRT2;
   }
   check('QAM order=4 matches closed form exactly', sameBuf(qamA?.samples, expected));
 }
@@ -2364,15 +2359,13 @@ const qam16 = qamOut(qamParams({ order: '16' }));
   const n = 2000;
   const spb = samplesPerSymbol(ctx.sampleRate, 1000, 4);
   const syms = symbolStream(1, Math.ceil(n / spb), 16);
-  const w = (2 * Math.PI * 5000) / ctx.sampleRate;
   const expected = new Float32Array(n * 2);
   for (let i = 0; i < n; i++) {
     const v = syms[Math.floor(i / spb)];
     const dI = v >> 2;
     const dQ = v & 3;
-    const I = ((2 * dI - 3) / 3) / Math.SQRT2;
-    const Q = ((2 * dQ - 3) / 3) / Math.SQRT2;
-    expected[i * 2] = 1 * (I * Math.cos(w * i) - Q * Math.sin(w * i));
+    expected[i * 2] = 1 * ((2 * dI - 3) / 3) / Math.SQRT2;
+    expected[i * 2 + 1] = 1 * ((2 * dQ - 3) / 3) / Math.SQRT2;
   }
   check('QAM order=16 matches closed form exactly', sameBuf(qam16?.samples, expected));
 }
@@ -2380,66 +2373,57 @@ const qamSpotOk = (sig: Signal | undefined, k: number, spb: number, v: number, o
   if (!sig) return false;
   const dI = order === 4 ? (v >> 1) * 3 : v >> 2;
   const dQ = order === 4 ? (v & 1) * 3 : v & 3;
-  const I = ((2 * dI - 3) / 3) / Math.SQRT2;
-  const Q = ((2 * dQ - 3) / 3) / Math.SQRT2;
-  const w = (2 * Math.PI * 5000) / ctx.sampleRate;
-  let winMax = 0;
-  let corrCos = 0;
-  let corrSin = 0;
-  for (let i = k * spb; i < (k + 1) * spb; i++) {
-    const y = sig.samples[i * 2];
-    winMax = Math.max(winMax, Math.abs(y));
-    corrCos += y * Math.cos(w * i);
-    corrSin += y * Math.sin(w * i);
+  const I = Math.fround(((2 * dI - 3) / 3) / Math.SQRT2);
+  const Q = Math.fround(((2 * dQ - 3) / 3) / Math.SQRT2);
+  const nSamples = sig.samples.length >> 1;
+  const end = Math.min((k + 1) * spb, nSamples);
+  for (let i = k * spb; i < end; i++) {
+    if (sig.samples[i * 2] !== I || sig.samples[i * 2 + 1] !== Q) return false;
   }
-  const R = Math.hypot(I, Q);
-  const half = spb / 2;
-  return (
-    corrCos * I > 0 &&
-    corrSin * Q < 0 &&
-    Math.abs(corrCos) > 0.9 * Math.abs(I) * half &&
-    Math.abs(corrSin) > 0.9 * Math.abs(Q) * half &&
-    winMax > 0.97 * R &&
-    winMax <= R + 1e-6
-  );
+  return true;
 };
 check(
-  'QAM QPSK k=0 spot check: window correlations match the mapped I/Q signs and magnitudes, peak at the point magnitude',
+  'QAM QPSK k=0 spot check: every sample of the symbol is exactly the mapped constellation point',
   qamSpotOk(qamA, 0, 200, symbolStream(1, 10, 4)[0], 4),
 );
 check(
   'QAM 16-QAM k=0 spot check: same for an inner constellation point',
   qamSpotOk(qam16, 0, 400, symbolStream(1, 5, 16)[0], 16),
 );
+const qamCircleOk = (sig: Signal | undefined, amp: number): boolean => {
+  if (!sig) return false;
+  for (let i = 0; i < sig.samples.length; i += 2) {
+    if (Math.abs(Math.hypot(sig.samples[i], sig.samples[i + 1]) - amp) > 1e-6) return false;
+  }
+  return true;
+};
 const qamEnvelopeOk = (sig: Signal | undefined, amp: number): boolean => {
   if (!sig) return false;
   let max = 0;
   const nSamples = sig.samples.length >> 1;
-  for (let i = 0; i < nSamples; i++) max = Math.max(max, Math.abs(sig.samples[i * 2]));
+  for (let i = 0; i < nSamples; i++) max = Math.max(max, Math.hypot(sig.samples[i * 2], sig.samples[i * 2 + 1]));
   return max <= amp + 1e-6 && max > 0.5 * amp;
 };
-check('QAM order=4 envelope bound: max|y| <= amp and > 0.5*amp', qamEnvelopeOk(qamA, 1));
+check('QAM order=4: every sample lies on the circle of radius amp (QPSK constant envelope)', qamCircleOk(qamA, 1));
 check('QAM order=16 envelope bound: max|y| <= amp and > 0.5*amp', qamEnvelopeOk(qam16, 1));
 {
   const M = 1024;
   let near = 0;
   let far = 0;
-  let gArg = -1;
-  let gMax = 0;
   if (qamA && qamA.samples.length >= M * 2) {
     const reim = new Float32Array(M * 2);
-    for (let i = 0; i < M; i++) reim[i * 2] = qamA.samples[i * 2];
+    for (let i = 0; i < M * 2; i++) reim[i] = qamA.samples[i];
     fftInPlace(reim, -1);
-    const mags = new Float64Array(M / 2 + 1);
-    for (let k = 0; k <= M / 2; k++) mags[k] = Math.hypot(reim[k * 2], reim[k * 2 + 1]);
-    for (let k = 0; k < mags.length; k++) if (mags[k] > gMax) { gMax = mags[k]; gArg = k; }
-    for (let k = 36; k <= 67; k++) near += mags[k] * mags[k];
-    for (let k = 0; k <= 15; k++) far += mags[k] * mags[k];
+    const mags = new Float64Array(M);
+    for (let k = 0; k < M; k++) mags[k] = Math.hypot(reim[k * 2], reim[k * 2 + 1]);
+    for (let k = 0; k <= 10; k++) near += mags[k] * mags[k];
+    for (let k = M - 10; k < M; k++) near += mags[k] * mags[k];
+    for (let k = 100; k < M - 100; k++) far += mags[k] * mags[k];
   }
   check(
-    'QAM spectrum: peak near the fc bin (51) and near-band energy > 10x the sub-1.5 kHz band',
-    gMax > 0 && Math.abs(gArg - 51) <= 3 && near > 10 * far,
-    `gArg=${gArg} near=${near.toFixed(1)} far=${far.toFixed(1)}`,
+    'QAM spectrum: baseband-centered — energy near DC > 10x the >=9.7 kHz band',
+    near > 10 * far,
+    `near=${near.toFixed(1)} far=${far.toFixed(1)}`,
   );
 }
 const qamFast = qamOut(qamParams({ bitRate: 50000, order: '16' }), ctxLowFs);
@@ -2496,103 +2480,52 @@ const qamGraph = evaluate(
 );
 check('QAM -> timeGraph no errors', Object.keys(qamGraph.errors).length === 0, JSON.stringify(qamGraph.errors));
 
-console.log('digital modulation demodulation cross-checks:');
-const anaDef = getBlock('analyticSignal')!;
-const analyticOf = (sig: Signal | undefined): Signal | undefined => {
-  if (!sig) return undefined;
-  const o = anaDef.process({ in: sig }, {}, ctx).signal;
-  return o && isSignal(o) ? o : undefined;
-};
-const envelopeAt = (z: Signal | undefined, i: number): number =>
-  z ? Math.hypot(z.samples[i * 2], z.samples[i * 2 + 1]) : NaN;
+console.log('digital modulation baseband convention:');
 {
-  const azd = analyticOf(fskOut(fskParams({ spacing: 2500 })));
-  const spbF = samplesPerSymbol(ctx.sampleRate, 1000, 1);
-  let fskEnvErr = 0;
-  for (let k = 0; k < 20; k++)
-    for (let i = k * spbF + 40; i < Math.min((k + 1) * spbF - 40, 2000); i++)
-      fskEnvErr = Math.max(fskEnvErr, Math.abs(envelopeAt(azd, i) - 1));
-  check('FSK demod: analytic envelope constant amp mid-symbol (kernel-safe window)', fskEnvErr < 0.05, `err=${fskEnvErr.toFixed(4)}`);
+  const sigs: [string, Signal | undefined][] = [
+    ['ASK', askA],
+    ['PSK', pskA],
+    ['FSK', fskA],
+    ['QAM', qamA],
+  ];
+  let ok = true;
+  for (const [, sig] of sigs) {
+    if (!sig || sig.complex !== true || sig.samples.length !== 4000) ok = false;
+  }
+  check('all four digital sources emit complex-flagged 2N-float signals', ok);
+}
+{
+  let fskFreqErr = 0;
   let outliers = 0;
-  for (let i = 100; i < 1900; i++) {
-    if (Math.abs(i - Math.round(i / spbF) * spbF) < 40) continue;
-    const p1 = Math.atan2(azd!.samples[i * 2 + 1], azd!.samples[i * 2]);
-    const p2 = Math.atan2(azd!.samples[(i + 1) * 2 + 1], azd!.samples[(i + 1) * 2]);
+  for (let i = 1; i < 2000; i++) {
+    const p1 = Math.atan2(fskA!.samples[i * 2 + 1], fskA!.samples[i * 2]);
+    const p2 = Math.atan2(fskA!.samples[(i + 1) * 2 + 1], fskA!.samples[(i + 1) * 2]);
     let d = p2 - p1;
     if (d > Math.PI) d -= 2 * Math.PI;
     if (d < -Math.PI) d += 2 * Math.PI;
     const f = (d / (2 * Math.PI)) * ctx.sampleRate;
-    if (Math.min(Math.abs(f - 3750), Math.abs(f - 6250)) > 100) outliers++;
-  }
-  check('FSK demod: instantaneous frequency is exactly the two tones mid-symbol (0 outliers)', outliers === 0, `outliers=${outliers}`);
-}
-{
-  const azp = analyticOf(pskA);
-  let pskEnvErr = 0;
-  for (let k = 0; k < 20; k++)
-    for (let i = k * 100 + 40; i < (k + 1) * 100 - 40; i++)
-      pskEnvErr = Math.max(pskEnvErr, Math.abs(envelopeAt(azp, i) - 1));
-  check('PSK demod: analytic envelope constant amp mid-symbol', pskEnvErr < 0.02, `err=${pskEnvErr.toFixed(4)}`);
-}
-{
-  const aza = analyticOf(askA);
-  const spbA = samplesPerSymbol(ctx.sampleRate, 1000, 1);
-  const symsA20 = symbolStream(1, 20, 2);
-  let askDemodOk = aza !== undefined;
-  let sawZero = false;
-  let sawAmp = false;
-  for (let k = 0; k < 20; k++) {
-    let s = 0;
-    let c = 0;
-    for (let i = k * spbA + 40; i < (k + 1) * spbA - 40; i++) {
-      s += envelopeAt(aza, i);
-      c++;
-    }
-    const mean = s / c;
-    if (symsA20[k] === 0) {
-      if (mean > 0.05) askDemodOk = false;
-      else sawZero = true;
-    } else {
-      if (Math.abs(mean - 1) > 0.05) askDemodOk = false;
-      else sawAmp = true;
-    }
-  }
-  check('ASK demod: per-symbol envelope means match the seeded bit stream ({0, amp}, both occur)', askDemodOk && sawZero && sawAmp);
-}
-{
-  const azq = analyticOf(qamA);
-  let qamEnvErr = 0;
-  for (let k = 0; k < 10; k++)
-    for (let i = k * 200 + 60; i < (k + 1) * 200 - 60; i++)
-      qamEnvErr = Math.max(qamEnvErr, Math.abs(envelopeAt(azq, i) - 1));
-  check('QAM demod: QPSK analytic envelope constant at the point magnitude 1 mid-symbol', qamEnvErr < 0.02, `err=${qamEnvErr.toFixed(4)}`);
-}
-{
-  const az16 = analyticOf(qam16);
-  const spb16 = samplesPerSymbol(ctx.sampleRate, 1000, 4);
-  const syms16 = symbolStream(1, Math.ceil(2000 / spb16), 16);
-  let qam16Ok = az16 !== undefined;
-  const magsSeen = new Set<number>();
-  for (let k = 0; k < Math.ceil(2000 / spb16); k++) {
-    const v = syms16[k];
-    const dI = v >> 2;
-    const dQ = v & 3;
-    const R = Math.hypot((2 * dI - 3) / 3 / Math.SQRT2, (2 * dQ - 3) / 3 / Math.SQRT2);
-    let s = 0;
-    let c = 0;
-    for (let i = k * spb16 + 60; i < (k + 1) * spb16 - 60; i++) {
-      s += envelopeAt(az16, i);
-      c++;
-    }
-    const mean = s / c;
-    if (Math.abs(mean - R) > 0.02) qam16Ok = false;
-    else magsSeen.add(Math.round(R * 1000));
+    const err = Math.min(Math.abs(f - 1000), Math.abs(f + 1000));
+    fskFreqErr = Math.max(fskFreqErr, err);
+    if (err > 1) outliers++;
   }
   check(
-    'QAM demod: 16-QAM per-symbol envelope mean matches the constellation point magnitude (all grid magnitudes occur)',
-    qam16Ok && magsSeen.has(1000) && magsSeen.has(745) && magsSeen.has(333),
-    `mags=${[...magsSeen].join(',')}`,
+    'FSK baseband: instantaneous frequency is exactly +/-1 kHz at every step (tones centered on DC, no carrier)',
+    outliers === 0,
+    `outliers=${outliers} maxErr=${fskFreqErr.toExponential(2)} Hz`,
   );
+}
+{
+  const syms = symbolStream(1, 20, 2);
+  let pskPhaseErr = 0;
+  for (let k = 0; k < 20; k++) {
+    const i = k * 100 + 37;
+    const phi = Math.atan2(pskA!.samples[i * 2 + 1], pskA!.samples[i * 2]);
+    let d = phi - (2 * Math.PI * syms[k]) / 2;
+    if (d > Math.PI) d -= 2 * Math.PI;
+    if (d < -Math.PI) d += 2 * Math.PI;
+    pskPhaseErr = Math.max(pskPhaseErr, Math.abs(d));
+  }
+  check('PSK baseband: per-symbol phase equals the mapped offset 2*pi*v/order', pskPhaseErr < 1e-5, `err=${pskPhaseErr.toExponential(2)}`);
 }
 const askAmpNan = askOut(askParams({ amplitude: Number.NaN }));
 check('ASK NaN amplitude falls back to default', sameBuf(askAmpNan?.samples, askA?.samples));

@@ -6,6 +6,49 @@ invariants, block registry, conventions). This file only records what an
 agent would otherwise have to re-discover by reading every source file.
 When you finish a session, update both files.
 
+## Session: digital sources → complex baseband (internal carriers removed)
+
+- **Change:** the four digital-modulation sources (`askSource`, `pskSource`,
+  `fskSource`, `qamSource`) no longer carry an internal carrier: the
+  `carrierFreq` knob was removed from all four and the outputs are now
+  **complex baseband I/Q** with `complex: true` (interleaved re/im per the
+  engine contract). Output forms: ASK `a_k + j0` (unipolar amplitude on I
+  only — Q exactly zero, the degenerate complex case); PSK `amp·e^{jφ_v}`
+  with φ_v = 2π·v/order constant across each symbol; FSK keeps CPFSK with
+  tones now at ±spacing/2 around DC (φ[0] = 0, y[i] = amp·e^{jφ[i]}, so
+  y[0] = (amp, 0)); QAM `amp·(I_k + j·Q_k)` — the constellation IS the
+  signal. Symbol streams, mapping/normalization conventions, spb clamp and
+  all defensive fallbacks are unchanged (AGENTS.md per-block paragraphs
+  updated accordingly).
+- **FSK low-tone clamp policy removed:** the passband clamp
+  `max(0, f_c − spacing/2)` only existed because a passband f_c could sit
+  below spacing/2. Baseband tones ±spacing/2 are always valid (spacing knob
+  min 100 Hz) and negative frequencies need no clamping — the smoke now
+  pins the negative space tone with a spacing = 20000 closed form (tones
+  ±10 kHz) instead of the old clamp test.
+- **Persistence:** old saved graphs / exports may still carry a stale
+  `carrierFreq` param on these nodes. `parseDoc` passes node params through
+  untouched and the blocks read only their declared keys, so the extra key
+  is inert — no migration or doc-version bump was needed.
+- **Smoke:** 474 → **473 checks**. Closed forms rewritten to the baseband
+  expressions (bit-exact `sameBuf` matches kept, incl. the spb=67 and
+  spacing=20000 cases); FSK divergence-vs-phase-reference check now uses
+  tones ±1250 and complex distance (asserts > 0.5; the random-walk phase
+  residual can reach the full chord of 2). Passband-only checks were
+  replaced by baseband pins: complex constant-envelope checks (PSK/FSK/QPSK
+  |y| = amp per sample), exact per-symbol constellation spot checks for
+  QAM (`Math.fround` equality across the symbol window), FSK
+  instantaneous frequency = ±1 kHz at *every* step (CPFSK phase steps are
+  tone-exact across boundaries too), PSK per-symbol phase = 2π·v/order via
+  atan2, FSK spectrum peak at bins 20/2028 (tones ±1280 Hz via spacing
+  2560 @ Fs 131072; measured tone/peak 0.84 and 1.00), QAM spectrum
+  baseband-centered (near-DC bins ±1 kHz vs ≥9.7 kHz band; measured 155×,
+  threshold 10×), and `!('carrierFreq' in defaults)` presence checks. The
+  old analytic-signal demodulation cross-check section is gone — with
+  baseband output it was validating a round-trip the blocks no longer
+  perform. store-smoke unchanged (36). Lint/build clean. No e2e run (the
+  e2e specs don't touch these blocks; engine-only change).
+
 ## Session: digital modulation — QAM source
 
 - **`qamSource` block** (chord `m q`, key `q` was free in `modulation`;
