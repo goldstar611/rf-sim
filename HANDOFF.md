@@ -941,6 +941,19 @@ the old `initial*` consts). Toolbar gained a **Reset** button (with a
   `parseDoc`). Nothing pending on this thread.
 - **`num()` clamping**: blocks fall back to defaults on NaN but do not clamp
   out-of-range values (knob UI clamps, direct param writes could bypass).
+- **Chorded menu items render without spaces** (user-reported, CSS-only): in
+  the toolbar dropdowns, `KeyLabel` splits the label into three parts
+  (before / underlined chord letter / after) and the space that starts the
+  trailing text fragment is not rendered — "FM Modulator" displays as
+  "FMModulator", "ASK Source" as "ASKSource". The space IS present in the
+  DOM; likely a whitespace-collapse interaction between the trailing text
+  node and the `key-underline`/`key-cap` span styling (e.g. flex layout or
+  `white-space` on the menu item). Fix in `Toolbar.tsx` / `index.css`.
+  Related nit in the same helper: the chord underline matches the *first*
+  occurrence of the letter, so for FM the `m` underline lands on the M of
+  "FM" instead of "Modulator" (and for ASK, `k` on "ASK"). Consider matching
+  the chord inside the word rather than at acronym position, or using the
+  key-cap badge when the match is in the acronym.
 
 ## Environment quirks that cost us time
 
