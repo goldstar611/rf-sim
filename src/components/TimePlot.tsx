@@ -178,9 +178,12 @@ export function TimePlot({ signal, width, height, state, onChange }: TimePlotPro
     ctx.rect(MARGIN.left, MARGIN.top, pw, ph);
     ctx.clip();
     const drawStride = Math.max(1, Math.floor((i1 - i0) / (pw * 2)));
-    let hasImag = false;
-    for (let i = i0; i <= i1 && !hasImag; i += drawStride) {
-      if (Math.abs(signal.samples[i * 2 + 1]) > IMAG_EPS) hasImag = true;
+    const complex = signal.complex === true;
+    let hasImag = complex;
+    if (!complex) {
+      for (let i = i0; i <= i1 && !hasImag; i += drawStride) {
+        if (Math.abs(signal.samples[i * 2 + 1]) > IMAG_EPS) hasImag = true;
+      }
     }
     ctx.lineWidth = 1.4;
     ctx.strokeStyle = '#38d6ee';

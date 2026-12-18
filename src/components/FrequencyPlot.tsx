@@ -19,26 +19,56 @@ function clamp(v: number, lo: number, hi: number): number {
   return Math.min(Math.max(v, lo), hi);
 }
 
-function clampedView(view: PersistedPlot['view'], extent: number): { start: number; end: number } {
-  const start = clamp(view?.start ?? 0, 0, extent);
-  const end = clamp(view?.end ?? extent, start + extent / 500, extent);
+function clampedView(view: PersistedPlot['view'], fMin: number, fMax: number): { start: number; end: number } {
+  const start = clamp(view?.start ?? fMin, fMin, fMax);
+  const end = clamp(view?.end ?? fMax, start + (fMax - fMin) / 500, fMax);
   return { start, end };
 }
 
 function fmtFreq(v: number): string {
-  if (v >= 1000) {
-    const k = v / 1000;
-    return `${k >= 100 ? k.toFixed(0) : k.toFixed(1)}k`;
+  const s = v < 0 ? '-' : '';
+  const a = Math.abs(v);
+  if (a >= 1000) {
+    const k = a / 1000;
+    return `${s}${k >= 100 ? k.toFixed(0) : k.toFixed(1)}k`;
   }
-  return v.toFixed(0);
+  return `${s}${a.toFixed(0)}`;
 }
 
-function freqExtent(spectrum: Spectrum): number {
-  return isComplexSpectrum(spectrum) ? spectrum.sampleRate : spectrum.sampleRate / 2;
+function freqBand(spectrum: Spectrum): { fMin: number; fMax: number } {
+  return isComplexSpectrum(spectrum)
+    ? { fMin: -spectrum.sampleRate / 2, fMax: spectrum.sampleRate / 2 }
+    : { fMin: 0, fMax: spectrum.sampleRate / 2 };
 }
 
 function lastBinOf(spectrum: Spectrum): number {
   return isComplexSpectrum(spectrum) ? spectrum.fftSize - 1 : spectrum.fftSize >> 1;
+}
+
+function binRuns(
+  spectrum: Spectrum,
+  f0: number,
+  f1: number,
+  binWidth: number,
+): [start: number, end: number, negative: boolean][] {
+  const n = spectrum.fftSize;
+  if (!isComplexSpectrum(spectrum)) {
+    const lastBin = n >> 1;
+    return [[clamp(Math.floor(f0 / binWidth), 0, lastBin), clamp(Math.ceil(f1 / binWidth), 0, lastBin), false]];
+  }
+  const half = n >> 1;
+  const runs: [number, number, boolean][] = [];
+  if (f0 < 0) {
+    const a = clamp(n + Math.round(f0 / binWidth), half, n - 1);
+    const b = f1 < 0 ? clamp(n + Math.round(f1 / binWidth), half, n - 1) : n - 1;
+    runs.push([a, b, true]);
+  }
+  if (f1 >= 0) {
+    const a = f0 >= 0 ? clamp(Math.round(f0 / binWidth), 0, half) : 0;
+    const b = clamp(Math.floor(f1 / binWidth), 0, half);
+    runs.push([a, b, false]);
+  }
+  return runs;
 }
 
 function dbRangeOf(spectrum: Spectrum, f0: number, f1: number): { yMin: number; yMax: number } {
@@ -46,8 +76,6 @@ function dbRangeOf(spectrum: Spectrum, f0: number, f1: number): { yMin: number; 
   const sr = spectrum.sampleRate;
   const lastBin = lastBinOf(spectrum);
   const binWidth = sr / n;
-  const k0 = Math.max(0, Math.floor(f0 / binWidth));
-  const k1 = Math.min(lastBin, Math.ceil(f1 / binWidth));
   const db = new Float32Array(lastBin + 1);
   for (let k = 0; k <= lastBin; k++) {
     const re = spectrum.bins[k * 2];
@@ -57,9 +85,11 @@ function dbRangeOf(spectrum: Spectrum, f0: number, f1: number): { yMin: number; 
   }
   let dMin = Infinity;
   let dMax = -Infinity;
-  for (let k = k0; k <= k1; k++) {
-    if (db[k] < dMin) dMin = db[k];
-    if (db[k] > dMax) dMax = db[k];
+  for (const [a, b] of binRuns(spectrum, f0, f1, binWidth)) {
+    for (let k = a; k <= b; k++) {
+      if (db[k] < dMin) dMin = db[k];
+      if (db[k] > dMax) dMax = db[k];
+    }
   }
   if (!Number.isFinite(dMin) || !Number.isFinite(dMax)) {
     dMin = -100;
@@ -93,7 +123,6 @@ export function FrequencyPlot({ spectrum, width, height, state, onChange }: Freq
 
   const pw = width - MARGIN.left - MARGIN.right;
   const ph = height - MARGIN.top - MARGIN.bottom;
-  const nyquist = spectrum ? freqExtent(spectrum) : 0;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -123,9 +152,9 @@ export function FrequencyPlot({ spectrum, width, height, state, onChange }: Freq
     const sr = spectrum.sampleRate;
     const lastBin = lastBinOf(spectrum);
     const binWidth = sr / n;
-    const nyq = freqExtent(spectrum);
+    const { fMin, fMax } = freqBand(spectrum);
 
-    const cv = clampedView(auto ? null : view, nyq);
+    const cv = clampedView(auto ? null : view, fMin, fMax);
     const f0 = cv.start;
     const f1 = cv.end;
 
@@ -137,8 +166,7 @@ export function FrequencyPlot({ spectrum, width, height, state, onChange }: Freq
       db[k] = mag > 0 ? 20 * Math.log10(mag) : -300;
     }
 
-    const k0 = Math.max(0, Math.floor(f0 / binWidth));
-    const k1 = Math.min(lastBin, Math.ceil(f1 / binWidth));
+    const runs = binRuns(spectrum, f0, f1, binWidth);
 
     let yMin: number;
     let yMax: number;
@@ -194,11 +222,19 @@ export function FrequencyPlot({ spectrum, width, height, state, onChange }: Freq
     ctx.strokeStyle = '#38d6ee';
     ctx.lineWidth = 1.4;
     ctx.beginPath();
-    for (let k = k0; k <= k1; k++) {
-      const x = tx(k * binWidth);
-      const y = ty(db[k]);
-      if (k === k0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
+    let started = false;
+    for (const [a, b, neg] of runs) {
+      for (let k = a; k <= b; k++) {
+        const f = neg ? (k - n) * binWidth : k * binWidth;
+        const x = tx(f);
+        const y = ty(db[k]);
+        if (!started) {
+          ctx.moveTo(x, y);
+          started = true;
+        } else {
+          ctx.lineTo(x, y);
+        }
+      }
     }
     ctx.stroke();
     ctx.restore();
@@ -215,8 +251,8 @@ export function FrequencyPlot({ spectrum, width, height, state, onChange }: Freq
       e.preventDefault();
       if (auto || !spectrum) return;
       const rect = canvas.getBoundingClientRect();
-      const nyq = freqExtent(spectrum);
-      const cur = clampedView(view, nyq);
+      const { fMin, fMax } = freqBand(spectrum);
+      const cur = clampedView(view, fMin, fMax);
       if (e.shiftKey) {
         const dy = e.deltaY !== 0 ? e.deltaY : e.deltaX;
         if (dy === 0) return;
@@ -236,9 +272,10 @@ export function FrequencyPlot({ spectrum, width, height, state, onChange }: Freq
       const factor = e.deltaY > 0 ? 1.25 : 1 / 1.25;
       const fx = Math.min(1, Math.max(0, (e.clientX - rect.left - MARGIN.left) / pw));
       const span = cur.end - cur.start;
-      const newSpan = Math.min(nyq, Math.max(nyq / 500, span * factor));
+      const full = fMax - fMin;
+      const newSpan = Math.min(full, Math.max(full / 500, span * factor));
       const anchor = cur.start + fx * span;
-      const nf0 = Math.min(Math.max(0, anchor - fx * newSpan), nyq - newSpan);
+      const nf0 = clamp(anchor - fx * newSpan, fMin, fMax - newSpan);
       onChange({ auto: false, panY, view: { start: nf0, end: nf0 + newSpan, ...frozenY(view) } });
     };
     canvas.addEventListener('wheel', onWheel, { passive: false });
@@ -255,7 +292,8 @@ export function FrequencyPlot({ spectrum, width, height, state, onChange }: Freq
           if (auto || !spectrum) return;
           e.currentTarget.setPointerCapture(e.pointerId);
           beginGesture();
-          const cur = clampedView(view, nyquist);
+          const { fMin, fMax } = freqBand(spectrum);
+          const cur = clampedView(view, fMin, fMax);
           const stored = frozenY(view);
           const y =
             stored.yMin !== undefined && stored.yMax !== undefined
@@ -276,7 +314,8 @@ export function FrequencyPlot({ spectrum, width, height, state, onChange }: Freq
           if (!d || !spectrum) return;
           const span = d.f1 - d.f0;
           const df = (-(e.clientX - d.startX) / pw) * span;
-          const nf0 = clamp(d.f0 + df, 0, Math.max(0, nyquist - span));
+          const { fMin, fMax } = freqBand(spectrum);
+          const nf0 = clamp(d.f0 + df, fMin, Math.max(fMin, fMax - span));
           let nyMin = d.yMin;
           let nyMax = d.yMax;
           if (panY) {
@@ -302,7 +341,8 @@ export function FrequencyPlot({ spectrum, width, height, state, onChange }: Freq
           className={`autoscale-btn nodrag ${auto ? 'on' : ''}`}
           onClick={() => {
             if (auto && spectrum && spectrum.bins.length > 0) {
-              const cur = clampedView(view, freqExtent(spectrum));
+              const { fMin, fMax } = freqBand(spectrum);
+              const cur = clampedView(view, fMin, fMax);
               const { yMin, yMax } = dbRangeOf(spectrum, cur.start, cur.end);
               onChange({ auto: false, view: { start: cur.start, end: cur.end, yMin, yMax } });
             } else {

@@ -6,6 +6,37 @@ invariants, block registry, conventions). This file only records what an
 agent would otherwise have to re-discover by reading every source file.
 When you finish a session, update both files.
 
+## Session: complex-display fixes (plots trust the engine complex flag)
+
+Follow-up to the baseband conversion session above, driven by the user
+seeing digital-source outputs "only look real" and the waterfall looking
+"shifted".
+
+- **TimePlot now trusts the `complex` flag** instead of sniffing samples:
+  `complex: true` always draws the magenta Q trace and the I/Q legend, even
+  when Q is exactly zero (ASK / BPSK — a flat zero Q line; before, the
+  legend only appeared when some visible sample had |imag| > 1e-6, which is
+  why ASK/BPSK looked like real signals). Flag-less signals keep the
+  content-sniffing path.
+- **FrequencyPlot + WaterfallPlot complex display was wrong (the reported
+  "shifted" waterfall):** both mapped bin k → k·Fs/N linearly over a 0…Fs
+  axis, but an unshifted complex FFT's bins N/2…N−1 hold the NEGATIVE
+  frequencies −Fs/2…−1bin — so a baseband signal's lower sideband rendered
+  at the top of the plot mislabeled as ≈Fs, and FSK's ±spacing/2 tones
+  appeared split to the two plot edges. Fixed by displaying the fftshifted
+  band −Fs/2…+Fs/2 (DC centered) for complex payloads: FrequencyPlot draws
+  the trace in two frequency-ascending runs (`binRuns` helper: negative
+  bins ascending k, then positive bins; per-run freq mapping k→(k−N)·bw /
+  k→k·bw), `dbRangeOf` scans the same runs, view clamps/pan/zoom work in
+  [−Fs/2, +Fs/2]; WaterfallPlot maps each pixel row's frequency → bin with
+  wrap-around (`binForFreq`), rows count distinct in-view bins across the
+  DC seam, autoscale capture and pan/shift+wheel clamp to the band, tick
+  labels are sign-aware. Real-spectrum paths are untouched (0…Fs/2).
+- AGENTS.md updated (plot lines, ifft display paragraph, baseband
+  convention). No e2e run yet (session gate) — existing waterfall e2e
+  tests use real signals so they exercise the untouched path; ask before
+  running `npm run test:e2e`. Lint/build/smoke(473)/store-smoke(36) clean.
+
 ## Session: digital sources → complex baseband (internal carriers removed)
 
 - **Change:** the four digital-modulation sources (`askSource`, `pskSource`,

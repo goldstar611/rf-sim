@@ -117,11 +117,15 @@ src/components/
   Knob.tsx         draggable SVG knob (log/linear, step, shift=fine, dblclick=reset)
   ParamControls.tsx knob/number/select/checkbox widgets from ParamDef
    TimePlot.tsx     canvas waveform (real cyan; complex adds a magenta imag
-                   trace + I/Q legend) with pan/zoom/autoscale
+                    trace + I/Q legend) with pan/zoom/autoscale; the flag is
+                    trusted — `complex: true` always draws the Q trace and
+                    legend (flat zero line when Q is all zeros)
    FrequencyPlot.tsx canvas spectrum (dB magnitude, autoscale toggle; wheel
-                   zoom + drag pan when off; 0…Fs band for complex spectra)
+                    zoom + drag pan when off; fftshifted −Fs/2…+Fs/2 band for
+                    complex spectra)
    WaterfallPlot.tsx canvas spectrogram (time × frequency × dB, autoscale/
-                   pan/zoom; full 0…Fs band for complex spectrograms)
+                    pan/zoom; fftshifted −Fs/2…+Fs/2 band for complex
+                    spectrograms)
   Toolbar.tsx      File/Edit menus + Wire button + per-category add-block dropdowns + Fs/duration
   keyboard.ts      shared isEditableTarget helper (App.tsx + Toolbar.tsx keydown guards)
   Toast.tsx        transient error/warning toast (store-driven, auto-dismiss ~4.5s)
@@ -326,8 +330,9 @@ sources emit a **complex baseband** I/Q signal (`complex: true`) — the
 constellation point, symbol phase, or tone IS the signal; there is no
 internal carrier and no `carrierFreq` param (removed when the blocks were
 converted from real passband output). Consequences worth knowing: complex
-spectra are NOT conjugate-symmetric, so `FrequencyPlot` shows the full
-0…Fs band for them (the 0…Fs/2 view is lossless only for real signals);
+spectra are NOT conjugate-symmetric, so `FrequencyPlot`/`WaterfallPlot`
+show the fftshifted −Fs/2…+Fs/2 band for them (the 0…Fs/2 view is lossless
+only for real signals);
 ASK is the degenerate case — unipolar real amplitude lives entirely on the
 I component (Q exactly zero) but still carries the flag. To transmit, a
 future passband stage would upconvert externally (the engine has no complex
@@ -448,10 +453,12 @@ components, and propagates the input's `complex` flag onto the `Spectrum`;
 a complex input is transformed without any conjugate-symmetry assumption.
 `ifft` returns the **full complex** time signal (both components) scaled by
 1/N, with the spectrum's `complex` flag (real spectrum → real signal with
-zero imag and flag absent). Display is 0…Fs/2 for real spectra and the full
-0…Fs band for complex spectra (no fftshift); the 0…Fs/2 view is lossless for
-real signals (conjugate symmetry), while complex (I/Q) spectra need the full
-band — OFDM-style signals arrive via `analyticSignal`/complex sources.
+zero imag and flag absent). Display is 0…Fs/2 for real spectra and the
+**fftshifted −Fs/2…+Fs/2 band (DC centered)** for complex spectra; the
+0…Fs/2 view is lossless for real signals (conjugate symmetry), while
+complex (I/Q) spectra need the full band with the negative-frequency half
+(bins N/2…N−1) displayed left of DC — OFDM-style signals arrive via
+`analyticSignal`/complex sources.
 
 The `stft` block emits a `Spectrogram`: `hop = size / hopDivisor` with divisor
 2/4/8 (default 4), and the frame count is `floor((N − size) / hop) + 1`
