@@ -6,6 +6,42 @@ invariants, block registry, conventions). This file only records what an
 agent would otherwise have to re-discover by reading every source file.
 When you finish a session, update both files.
 
+## Session: constellation graph (`g c`)
+
+The payoff block for the complex-baseband arc — user-picked from the
+"what next" list (constellation > eye diagram > complex oscillator > OFDM).
+
+- **Engine** (`src/engine/blocks/constellationGraph.ts`): pure sink like the
+  other graph blocks — `graph` category, key `c` (first free letter; `g t`/
+  `g f`/`g w` already taken), input `signal` (time), no outputs, no params,
+  `process: () => ({})`. Imported in `blocks/index.ts`.
+- **UI** (`src/components/ConstellationPlot.tsx`): canvas scatter of the
+  input's I/Q samples — I on X, Q on Y, both in volts. Reuses `PersistedPlot`
+  unchanged: `view.start/end` = I range, `view.yMin/yMax` = Q range (so
+  `parseDoc` sanitization applies for free — no persistence changes). Auto
+  mode scales each axis independently to the data with 10% padding (±1
+  expansion when degenerate); manual mode: drag pans both axes, wheel zooms
+  both axes around the cursor (span clamped 1e-9…1e6 V), autoscale toggle
+  button (no pan-y button — drag always pans both). Point budget 4000 via
+  stride (20 ms @ 100 kHz = 2000 samples draws every sample). Cyan
+  `rgba(56,214,238,0.75)` dots r=1.6, dashed zero lines, I/Q axis labels.
+  Real (unflagged) signals degenerate to a horizontal Q=0 line — harmless.
+- **BlockNode.tsx**: `isConstellationGraph` joined the `isGraph` width
+  special-case (600 px) and renders `ConstellationPlot` with `input?.signal`
+  (port key `signal` matches the store's inputs-by-handle wiring).
+- **Smoke** +6 checks (479 total): registered with key `c`, empty params,
+  QAM→constellation wires with no errors, no outputs, missing input `{}`,
+  spectrogram→time port domain mismatch. One gotcha hit while writing it:
+  the domain-mismatch case needs the stft to actually HAVE an input — an
+  input-less stft is a legal partial graph that returns `{}`, so no payload
+  flows and no mismatch error is raised.
+- Not browser-verified yet (session gate — ask before `npm run test:e2e`;
+  an e2e test for this block would follow the waterfall wiring pattern).
+- AGENTS.md updated: block table, chord list (`g c`), architecture
+  (ConstellationPlot line + BlockNode special-casing note), plot-view-state
+  paragraph (constellation view units), expansion policy (`g c` shipped),
+  smoke count 473→479.
+
 ## Session: complex-display fixes (plots trust the engine complex flag)
 
 Follow-up to the baseband conversion session above, driven by the user
@@ -1047,7 +1083,7 @@ the old `initial*` consts). Toolbar gained a **Reset** button (with a
 ```bash
 npm run lint                 # oxlint, must be clean (no comments in code)
 npm run build                # tsc -b && vite build
-npm run smoke                # engine smoke: 474 checks must pass
+npm run smoke                # engine smoke: 479 checks must pass
 npm run smoke:store          # store smoke: 36 checks must pass
 ```
 

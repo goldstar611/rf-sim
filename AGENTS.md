@@ -72,7 +72,7 @@ npm run test:e2e    # Playwright browser tests (tests/e2e.spec.ts; auto-starts v
 - There is no test framework; both scripts are hand-rolled assertion suites
   with `check()` + non-zero exit on failure. Plain `node` fails on the
   extensionless imports, so both run through `npx -y tsx`.
-- `scripts/smoke.ts` (473 checks) asserts engine correctness (AM math vs
+- `scripts/smoke.ts` (479 checks) asserts engine correctness (AM math vs
   closed-form reference, ASK/PSK/FSK/QAM symbol-stream closed forms, cycle detection,
   partial graphs, FFT/STFT peaks and
   round-trips, domain mismatch, FFT vs naive-DFT reference, complex
@@ -126,6 +126,9 @@ src/components/
    WaterfallPlot.tsx canvas spectrogram (time × frequency × dB, autoscale/
                     pan/zoom; fftshifted −Fs/2…+Fs/2 band for complex
                     spectrograms)
+   ConstellationPlot.tsx canvas I/Q scatter (I on X, Q on Y; autoscale,
+                    drag pan + wheel zoom in manual mode; point budget
+                    ~4000 via stride)
   Toolbar.tsx      File/Edit menus + Wire button + per-category add-block dropdowns + Fs/duration
   keyboard.ts      shared isEditableTarget helper (App.tsx + Toolbar.tsx keydown guards)
   Toast.tsx        transient error/warning toast (store-driven, auto-dismiss ~4.5s)
@@ -426,6 +429,7 @@ fractional delay is a possible future upgrade).
 | `timeGraph`   | Time Graph   | `graph`    | signal             | –       | – (renders `TimePlot`)                                             |
 | `freqGraph`   | Freq Graph   | `graph`    | spectrum           | –       | – (renders `FrequencyPlot`)                                        |
 | `waterfallGraph` | Waterfall Graph | `graph` | spectrogram        | –       | – (renders `WaterfallPlot`)                                        |
+| `constellationGraph` | Constellation Graph | `graph` | signal (time) | –       | – (renders `ConstellationPlot`)                                    |
 
 FFT/IFFT are explicit time↔frequency converters (not a hidden conversion
 inside the sink) so future frequency-domain processing — e.g. OFDM subcarrier
@@ -499,8 +503,8 @@ duration = 20 ms (N = 2000 samples).
    `--cat-<name>` / `.cat-<name>` / `.tbtn.cat-<name>` rules in `index.css`
    (unknown categories fall back to blue) and extend the `BlockCategory`
    union in `types.ts`. Node width is 232 px unless you extend the
-   special-casing in `BlockNode.tsx` (`timeGraph`, `freqGraph` and
-   `waterfallGraph` are special-cased to render plots).
+   special-casing in `BlockNode.tsx` (`timeGraph`, `freqGraph`,
+   `waterfallGraph` and `constellationGraph` are special-cased to render plots).
 4. Add engine assertions to `scripts/smoke.ts` and verify with
    `npx -y tsx scripts/smoke.ts`.
 
@@ -549,7 +553,8 @@ the chord letter in every label is underlined + accent-colored
 letter badge fallback when the letter isn't in the label. Current chords:
 `s s` sine, `s q` square, `m a` AM, `u r` resampler, `u a` add, `u f` FFT,
 `u i` IFFT, `u t` STFT, `g t` time graph, `g f` freq graph, `g w` waterfall,
- `u m` multiply, `u g` gain, `u h` analytic signal,
+ `g c` constellation (Constellation Graph; `graph` category),
+  `u m` multiply, `u g` gain, `u h` analytic signal,
 `f l` lowpass filter (first `filter`-category block; category accent red),
 `n a` noise (first `noise`-category block; category accent green),
 `c d` delay, `c a` AWGN, `c p` phase noise (`channel` category; accent
@@ -604,8 +609,8 @@ highpass / `f b` bandpass / `f n` notch / `f r` FIR; channel `c r` Rayleigh / `c
 `c q` IQ imbalance / `c x` nonlinearity (`c d` delay / `c a` AWGN / `c p`
 phase noise shipped); sync
 `y c` carrier recovery / `y t` timing recovery / `y a` AGC / `y e`
-equalizer; graph `g c` constellation / `g e` eye diagram / `g m` meter
-( `g w` waterfall shipped); utility `u m` multiply / `u g` gain / `u h`
+ equalizer; graph `g c` constellation shipped (`g e` eye diagram / `g m` meter
+planned; `g w` waterfall shipped); utility `u m` multiply / `u g` gain / `u h`
 analytic signal (shipped). The complex (I/Q) time-domain `Signal` layout is
 now in place (interleaved re/im + `complex` flag), and the four digital
 sources emit complex baseband directly, so constellation/eye/OFDM are
@@ -702,11 +707,12 @@ noise, filters, and channel impairments work on the complex engine.
   tab). Clamp, not reject — same silent-sanitize pattern as plots.
   Per-node **plot view state** (`auto`, `panY`, `view {start, end, yMin?, yMax?}`
   — time plots in seconds, freq plots in Hz, y-range in V / dB; waterfall
-  `start`/`end` are seconds and `yMin`/`yMax` are Hz) persists
+  `start`/`end` are seconds and `yMin`/`yMax` are Hz; constellation
+  `start`/`end` are I volts and `yMin`/`yMax` are Q volts) persists
   the same way: it lives in
   `BlockNodeData.plot` / `PersistedNode.data.plot`, set via the `setPlotState`
-  action (no re-evaluation), and `TimePlot`/`FrequencyPlot`/`WaterfallPlot`
-  are fully controlled by it (no local autoscale/zoom state). **Y freeze:** while
+  action (no re-evaluation), and `TimePlot`/`FrequencyPlot`/`WaterfallPlot`/
+  `ConstellationPlot` are fully controlled by it (no local autoscale/zoom state). **Y freeze:** while
   `auto` is on, Y autoscales to the visible window; disabling autoscale
   (or the first pan/shift+wheel interaction in manual mode) captures the
   currently computed Y range into `view.yMin`/`view.yMax` and freezes it —

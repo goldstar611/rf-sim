@@ -22,3 +22,4 @@ import './stft';
 import './ifft';
 import './freqGraph';
 import './waterfallGraph';
+import './constellationGraph';

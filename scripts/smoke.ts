@@ -2777,6 +2777,43 @@ const wrongSink = evaluate(
 );
 check('spectrogram into a freq port errors', (wrongSink.errors.sink ?? '').includes('domain mismatch'));
 
+console.log('constellation graph:');
+check('constellationGraph registered with key c', getBlock('constellationGraph')?.key === 'c');
+check(
+  'constellationGraph has no params',
+  Object.keys(defaultParams('constellationGraph')).length === 0,
+);
+{
+  const cgEval = evaluate(
+    [
+      { id: 'qam', type: 'qamSource', params: defaultParams('qamSource') },
+      { id: 'cg', type: 'constellationGraph', params: {} },
+    ],
+    [{ id: 'e1', source: 'qam', sourceHandle: 'signal', target: 'cg', targetHandle: 'signal' }],
+    ctx,
+  );
+  check('QAM -> constellationGraph no errors', Object.keys(cgEval.errors).length === 0, JSON.stringify(cgEval.errors));
+  check(
+    'constellation graph has no outputs',
+    cgEval.results.cg !== undefined && Object.keys(cgEval.results.cg).length === 0,
+  );
+}
+const cgMissing = evaluate([{ id: 'cg', type: 'constellationGraph', params: {} }], [], ctx);
+check('constellation graph missing input returns {}', Object.keys(cgMissing.results.cg).length === 0);
+const cgWrong = evaluate(
+  [
+    { id: 'tone', type: 'sineSource', params: defaultParams('sineSource') },
+    { id: 'stft', type: 'stft', params: defaultParams('stft') },
+    { id: 'cg', type: 'constellationGraph', params: {} },
+  ],
+  [
+    { id: 'e2', source: 'tone', sourceHandle: 'signal', target: 'stft', targetHandle: 'signal' },
+    { id: 'e3', source: 'stft', sourceHandle: 'spectrogram', target: 'cg', targetHandle: 'signal' },
+  ],
+  ctx,
+);
+check('spectrogram into a time port errors', (cgWrong.errors.cg ?? '').includes('domain mismatch'));
+
 console.log('complex signal layout + sources:');
 {
   const sineSig = evaluate(

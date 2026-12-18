@@ -10,6 +10,7 @@ import {
   type Spectrum,
 } from '../engine/types';
 import { useRFStore, type BlockFlowNode } from '../state/store';
+import { ConstellationPlot } from './ConstellationPlot';
 import { FrequencyPlot } from './FrequencyPlot';
 import { WaterfallPlot } from './WaterfallPlot';
 import { ParamControls } from './ParamControls';
@@ -92,7 +93,8 @@ export function BlockNode({ id, data, selected }: NodeProps<BlockFlowNode>) {
   const isTimeGraph = def.type === 'timeGraph';
   const isFreqGraph = def.type === 'freqGraph';
   const isWaterfallGraph = def.type === 'waterfallGraph';
-  const isGraph = isTimeGraph || isFreqGraph || isWaterfallGraph;
+  const isConstellationGraph = def.type === 'constellationGraph';
+  const isGraph = isTimeGraph || isFreqGraph || isWaterfallGraph || isConstellationGraph;
   const width = isGraph ? GRAPH_WIDTH : NODE_WIDTH;
   const inLabelled = def.inputs.length > 1;
   const outLabelled = def.outputs.length > 1;
@@ -164,6 +166,14 @@ export function BlockNode({ id, data, selected }: NodeProps<BlockFlowNode>) {
         ) : isWaterfallGraph ? (
           <WaterfallPlot
             spectrogram={asSpectrogram(input?.spectrogram)}
+            width={GRAPH_PLOT_W}
+            height={GRAPH_PLOT_H}
+            state={data.plot}
+            onChange={(plot) => setPlotState(id, plot)}
+          />
+        ) : isConstellationGraph ? (
+          <ConstellationPlot
+            signal={asTime(input?.signal)}
             width={GRAPH_PLOT_W}
             height={GRAPH_PLOT_H}
             state={data.plot}
