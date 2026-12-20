@@ -47,7 +47,7 @@ const fmModulator: BlockDef = {
     const carrier = inputs.carrier;
     const message = inputs.message;
     if (!carrier || !message || !isSignal(carrier) || !isSignal(message)) return {};
-    const kf = num(params, 'deviation', 5000);
+    const kf = Math.max(0, num(params, 'deviation', 5000));
 
     const n = Math.min(carrier.samples.length, message.samples.length);
     const ns = n >> 1;

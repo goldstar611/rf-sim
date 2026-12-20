@@ -79,9 +79,10 @@ export function WaterfallPlot({ spectrogram, width, height, state, onChange }: W
   const fMin = complex ? -sr / 2 : 0;
   const fMax = Math.max(sr / 2, 1);
   const extent = fMax - fMin;
-  const t0 = auto || !view ? 0 : clamp(view.start, 0, tMax);
-  const t1 = auto || !view ? tMax : clamp(view.end, t0 + tMax / 500, tMax);
-  const f0 = auto || !view ? fMin : clamp(view.yMin ?? fMin, fMin, fMax);
+  const tSpan = tMax / 500;
+  const t0 = auto || !view ? 0 : clamp(view.start, 0, Math.max(0, tMax - tSpan));
+  const t1 = auto || !view ? tMax : clamp(view.end, t0 + tSpan, tMax);
+  const f0 = auto || !view ? fMin : clamp(view.yMin ?? fMin, fMin, fMax - extent / 500);
   const f1 = auto || !view ? fMax : clamp(view.yMax ?? fMax, f0 + extent / 500, fMax);
 
   useEffect(() => {

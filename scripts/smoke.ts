@@ -7,6 +7,7 @@ import { isSignal, isSpectrogram, isSpectrum, signalSampleCount } from '../src/e
 import { samplesPerSymbol, symbolStream } from '../src/engine/digital';
 import { normalizedWindowSamples } from '../src/engine/windows';
 import type { BlockDef, EngineEdge, EngineNode, EngineContext, ParamValue, Signal } from '../src/engine/types';
+import './storage-mock';
 import { createHistory, HISTORY_LIMIT, pushHistory, redoHistory, undoHistory } from '../src/state/history';
 import { maxIdCounter, parseDoc, writeDoc } from '../src/state/persistence';
 import { useRFStore } from '../src/state/store';
@@ -480,7 +481,7 @@ console.log('evaluate robustness:');
   );
   check('missing-source edge skipped without errors', Object.keys(ghostRes.errors).length === 0, JSON.stringify(ghostRes.errors));
   const ghostInputs = ghostRes.inputs['g-b'] ?? {};
-  check('missing-source edge injects no undefined-keyed inputs', !('' in ghostInputs) && Object.values(ghostInputs).every((v) => v !== undefined), JSON.stringify(Object.keys(ghostInputs)));
+  check('missing-source edge injects no empty-string key and no undefined values', !('' in ghostInputs) && Object.values(ghostInputs).every((v) => v !== undefined), JSON.stringify(Object.keys(ghostInputs)));
   check('downstream of missing-source edge still evaluates', (ghostRes.results['g-b']?.out as Signal | undefined)?.samples?.[0] === 22);
 
   const lw1 = evaluate(
@@ -1024,7 +1025,7 @@ const mixedRaw = JSON.stringify({
 });
 const mixed = parseDoc(mixedRaw);
 check('parseDoc drops malformed nodes', mixed?.nodes.length === 1 && mixed?.nodes[0].id === 'good-1');
-check('parseDoc drops malformed edges', mixed?.edges.length === 1 && mixed?.edges[0].id === 'e-1');
+check('parseDoc drops dangling edges', mixed !== null && mixed.edges.length === 0, JSON.stringify(mixed?.edges));
 
 const plotRaw = JSON.stringify({
   version: 1,
@@ -1193,6 +1194,55 @@ const badZoomRaw = JSON.stringify({
 const badZoom = parseDoc(badZoomRaw);
 check('parseDoc drops a non-positive zoom', badZoom !== null && badZoom.viewport === undefined);
 
+const hugeZoomRaw = JSON.stringify({
+  version: 1,
+  settings: { sampleRate: 100000, duration: 0.02 },
+  nodes: [],
+  edges: [],
+  viewport: { x: 0, y: 0, zoom: 25 },
+});
+const hugeZoom = parseDoc(hugeZoomRaw);
+check('parseDoc drops a zoom above 10', hugeZoom !== null && hugeZoom.viewport === undefined);
+
+const infXRaw = JSON.stringify({
+  version: 1,
+  settings: { sampleRate: 100000, duration: 0.02 },
+  nodes: [],
+  edges: [],
+  viewport: { x: Number.POSITIVE_INFINITY, y: 0, zoom: 1 },
+});
+const infX = parseDoc(infXRaw);
+check('parseDoc drops a non-finite viewport x', infX !== null && infX.viewport === undefined);
+
+console.log('parseDoc graph hardening:');
+const craftedRaw = JSON.stringify({
+  version: 1,
+  settings: { sampleRate: 100000, duration: 0.02 },
+  nodes: [
+    { id: 'sineSource-1', position: { x: 0, y: 0 }, data: { blockType: 'sineSource', params: { frequency: 1000 } } },
+    { id: 'sineSource-1', position: { x: 5, y: 5 }, data: { blockType: 'gain', params: { gainDb: 3 } } },
+    { id: 'ghost-9', position: { x: 9, y: 9 }, data: { blockType: 'notABlock', params: {} } },
+    { id: 'gain-2', position: { x: 20, y: 20 }, data: { blockType: 'gain', params: { gainDb: 6 } } },
+  ],
+  edges: [
+    { id: 'e-1', source: 'sineSource-1', sourceHandle: 'signal', target: 'gain-2', targetHandle: 'in' },
+    { id: 'e-2', source: 'ghost-9', sourceHandle: 'signal', target: 'gain-2', targetHandle: 'in' },
+    { id: 'e-3', source: 'sineSource-1', sourceHandle: 'signal', target: 'missing-4', targetHandle: 'in' },
+    { id: 'e-4', source: 'sineSource-1', sourceHandle: 'signal', target: 'gain-2', targetHandle: '' },
+    { id: 'e-5', source: 'sineSource-1', sourceHandle: 'signal', target: 'gain-2', targetHandle: 7 },
+  ],
+});
+const crafted = parseDoc(craftedRaw);
+check('parseDoc keeps first of duplicate node ids', crafted?.nodes.length === 2);
+check('parseDoc keeps first duplicate with original type', crafted?.nodes[0].data.blockType === 'sineSource');
+check('parseDoc drops unknown block types', crafted?.nodes.every((n) => n.data.blockType !== 'notABlock') === true);
+check(
+  'parseDoc drops dangling and unhandle-typed edges',
+  crafted !== null && crafted.edges.length === 1 && crafted.edges[0].id === 'e-1',
+  JSON.stringify(crafted?.edges.map((e) => e.id)),
+);
+check('parseDoc maxIdCounter scans kept ids only', crafted !== null && maxIdCounter(crafted) === 2);
+
 console.log('export/import round-trip:');
 const exportDoc = {
   version: 1,
@@ -1243,9 +1293,9 @@ console.log('writeDoc error handling:');
 
 console.log('FM modulator:');
 check('fmModulator registered', getBlock('fmModulator') !== undefined);
-function runFm(deviation: number, carrierPhase = 0): Float32Array {
+function runFm(deviation: number, carrierPhase = 0, carrierAmp = 1): Float32Array {
   const nodes: EngineNode[] = [
-    { id: 'c', type: 'sineSource', params: { ...defaultParams('sineSource'), phase: carrierPhase } },
+    { id: 'c', type: 'sineSource', params: { ...defaultParams('sineSource'), phase: carrierPhase, amplitude: carrierAmp } },
     { id: 'msg', type: 'sineSource', params: { ...defaultParams('sineSource'), frequency: 100 } },
     { id: 'fm', type: 'fmModulator', params: { ...defaultParams('fmModulator'), deviation } },
   ];
@@ -1290,6 +1340,18 @@ for (let i = 0; i < fm90.length; i += 2) {
   fm90Err = Math.max(fm90Err, Math.abs(fm90[i] - expected));
 }
 check('FM honors carrier phase 90°', fm90Err < 1e-3, `maxErr=${fm90Err}`);
+
+const carrierOnlyHalf = evaluate(
+  [{ id: 'c', type: 'sineSource', params: { ...defaultParams('sineSource'), amplitude: 0.5 } }],
+  [],
+  ctx,
+).results.c.signal.samples;
+const fmZeroHalf = runFm(0, 0, 0.5);
+let fmHalfErr = 0;
+for (let i = 0; i < carrierOnlyHalf.length; i++) {
+  fmHalfErr = Math.max(fmHalfErr, Math.abs(fmZeroHalf[i] - carrierOnlyHalf[i]));
+}
+check('FM estimates non-unit carrier amplitude (dev 0 reproduces 0.5 V carrier)', fmHalfErr < 1e-6, `maxErr=${fmHalfErr}`);
 
 const fmPartial = evaluate(
   [{ id: 'fm', type: 'fmModulator', params: defaultParams('fmModulator') }],
@@ -2677,6 +2739,11 @@ const expectedKeys: Record<string, string> = {
   noiseSource: 'a',
   delay: 'd',
   analyticSignal: 'h',
+  awgn: 'a',
+  phaseNoise: 'p',
+  stft: 't',
+  waterfallGraph: 'w',
+  constellationGraph: 'c',
 };
 for (const [type, key] of Object.entries(expectedKeys)) {
   check(`key '${key}' on ${type}`, getBlock(type)?.key === key);

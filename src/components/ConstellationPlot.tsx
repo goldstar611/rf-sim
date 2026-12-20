@@ -35,37 +35,26 @@ interface IQRange {
 
 function iqRangeOf(signal: Signal): IQRange {
   const n = signal.samples.length >> 1;
-  let iMin = Infinity;
-  let iMax = -Infinity;
-  let qMin = Infinity;
-  let qMax = -Infinity;
+  let lo = Infinity;
+  let hi = -Infinity;
   for (let i = 0; i < n; i++) {
     const vr = signal.samples[i * 2];
     const vi = signal.samples[i * 2 + 1];
-    if (vr < iMin) iMin = vr;
-    if (vr > iMax) iMax = vr;
-    if (vi < qMin) qMin = vi;
-    if (vi > qMax) qMax = vi;
+    if (vr < lo) lo = vr;
+    if (vr > hi) hi = vr;
+    if (vi < lo) lo = vi;
+    if (vi > hi) hi = vi;
   }
-  if (!Number.isFinite(iMin) || !Number.isFinite(iMax)) {
-    iMin = -1;
-    iMax = 1;
+  if (!Number.isFinite(lo) || !Number.isFinite(hi)) {
+    lo = -1;
+    hi = 1;
   }
-  if (!Number.isFinite(qMin) || !Number.isFinite(qMax)) {
-    qMin = -1;
-    qMax = 1;
+  if (hi - lo < 1e-9) {
+    lo -= 1;
+    hi += 1;
   }
-  if (iMax - iMin < 1e-9) {
-    iMin -= 1;
-    iMax += 1;
-  }
-  if (qMax - qMin < 1e-9) {
-    qMin -= 1;
-    qMax += 1;
-  }
-  const iP = (iMax - iMin) * 0.1;
-  const qP = (qMax - qMin) * 0.1;
-  return { iMin: iMin - iP, iMax: iMax + iP, qMin: qMin - qP, qMax: qMax + qP };
+  const pad = (hi - lo) * 0.12;
+  return { iMin: lo - pad, iMax: hi + pad, qMin: lo - pad, qMax: hi + pad };
 }
 
 function frozenIQ(view: PersistedPlot['view']): IQRange | null {

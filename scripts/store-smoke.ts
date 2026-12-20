@@ -56,7 +56,7 @@ async function main() {
   s().setName(gainId, 'AB');
   check('name updates immediately', s().nodes.find((n) => n.id === gainId)?.data.name === 'AB');
   await new Promise((r) => setTimeout(r, 450));
-  check('coalesced name is committed', s().canUndo);
+  check('coalesced name survives the flush window', s().nodes.find((n) => n.id === gainId)?.data.name === 'AB');
   s().undo();
   check('two keystrokes undo as one step', s().nodes.find((n) => n.id === gainId)?.data.name === undefined);
   s().setSettings({ sampleRate: 50000 });

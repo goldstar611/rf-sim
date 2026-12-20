@@ -26,7 +26,7 @@ const analyticSignal: BlockDef = {
           samples: new Float32Array(input.samples),
           sampleRate: input.sampleRate,
           duration: n / input.sampleRate,
-          complex: true,
+          complex: isComplexSignal(input),
         },
       };
     }

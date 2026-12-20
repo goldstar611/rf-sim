@@ -626,3 +626,46 @@ test('Alt menus, add-block chords, undo/redo states, Reset and Import undo', asy
   });
   await expect(page.locator('.toast')).toContainText('import failed');
 });
+
+test('constellation graph wires to QAM source and renders the QPSK points', async ({ page }) => {
+  await freshApp(page);
+
+  await page.keyboard.press('m');
+  await expect(page.getByRole('menuitem', { name: menuName('QAM Source') })).toBeVisible();
+  await page.keyboard.press('q');
+  await expect(page.locator('.react-flow__node[data-id^="qamSource-"]')).toHaveCount(1);
+
+  await page.keyboard.press('g');
+  await expect(page.getByRole('menuitem', { name: menuName('Constellation Graph') })).toBeVisible();
+  await page.keyboard.press('c');
+  await expect(page.locator('.react-flow__node[data-id^="constellationGraph-"]')).toHaveCount(1);
+
+  await dragNode(page, '[data-id^="constellationGraph-"]', 500, 80);
+  await dragNode(page, '[data-id^="qamSource-"]', 60, 400);
+  await page.keyboard.press('a');
+  await page.waitForTimeout(300);
+
+  const qamOut = page.locator('[data-id^="qamSource-"] .react-flow__handle.port-time');
+  const cgIn = page.locator('[data-id^="constellationGraph-"] .react-flow__handle.port-time');
+  await expect(qamOut).toHaveCount(1);
+  await expect(cgIn).toHaveCount(1);
+  await dragConnect(page, qamOut, cgIn);
+  await expect(page.locator('.react-flow__edge')).toHaveCount(4);
+
+  await pollDoc(page, (doc) => doc !== null && doc.edges.length === 4);
+
+  const pointPixels = await page.evaluate((sel: string) => {
+    const canvas = document.querySelector(sel) as HTMLCanvasElement | null;
+    if (!canvas) return -1;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return -1;
+    const { width, height } = canvas;
+    const data = ctx.getImageData(0, 0, width, height).data;
+    let points = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i] < 100 && data[i + 1] > 150 && data[i + 2] > 180) points++;
+    }
+    return points;
+  }, '[data-id^="constellationGraph-"] canvas.plot-canvas');
+  expect(pointPixels).toBeGreaterThan(30);
+});

@@ -1,4 +1,5 @@
 import type { ParamValue } from '../engine/types';
+import { getBlock } from '../engine/registry';
 
 export const STORAGE_KEY = 'web-rf-sim.graph';
 
@@ -77,7 +78,10 @@ function isValidNode(n: unknown): n is PersistedNode {
 
 function isValidEdge(e: unknown): e is PersistedEdge {
   if (!isRecord(e)) return false;
-  return typeof e.id === 'string' && typeof e.source === 'string' && typeof e.target === 'string';
+  if (typeof e.id !== 'string' || typeof e.source !== 'string' || typeof e.target !== 'string') return false;
+  if (e.sourceHandle !== undefined && e.sourceHandle !== null && (typeof e.sourceHandle !== 'string' || e.sourceHandle === '')) return false;
+  if (e.targetHandle !== undefined && e.targetHandle !== null && (typeof e.targetHandle !== 'string' || e.targetHandle === '')) return false;
+  return true;
 }
 
 function sanitizePlot(p: unknown): PersistedPlot | undefined {
@@ -136,11 +140,21 @@ export function parseDoc(raw: string | null): PersistedDoc | null {
   if (!Array.isArray(doc.nodes)) return null;
   if (!Array.isArray(doc.edges)) return null;
   const viewport = sanitizeViewport(doc.viewport);
+  const validNodes = doc.nodes.filter(isValidNode);
+  const knownNodes: PersistedNode[] = [];
+  const seenIds = new Set<string>();
+  for (const n of validNodes) {
+    if (seenIds.has(n.id)) continue;
+    if (!getBlock(n.data.blockType)) continue;
+    seenIds.add(n.id);
+    knownNodes.push(sanitizeNode(n));
+  }
+  const edges = doc.edges.filter(isValidEdge).filter((e) => seenIds.has(e.source) && seenIds.has(e.target));
   return {
     version: 1,
     settings: clampSettings({ sampleRate: doc.settings.sampleRate, duration: doc.settings.duration }),
-    nodes: doc.nodes.filter(isValidNode).map(sanitizeNode),
-    edges: doc.edges.filter(isValidEdge),
+    nodes: knownNodes,
+    edges,
     viewport,
   };
 }

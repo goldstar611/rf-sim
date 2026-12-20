@@ -33,6 +33,15 @@ const phaseNoise: BlockDef = {
     const rand = mulberry32(seed);
     const sigma = (sigmaDeg * Math.PI) / 180;
     const samples = new Float32Array(floats);
+    let pair: [number, number] = [0, 0];
+    let pairIdx = 2;
+    const nextGauss = (): number => {
+      if (pairIdx > 1) {
+        pair = gaussPair(rand);
+        pairIdx = 0;
+      }
+      return pair[pairIdx++];
+    };
     if (isComplexSignal(input)) {
       let meanR = 0;
       let meanI = 0;
@@ -44,7 +53,7 @@ const phaseNoise: BlockDef = {
       meanI /= n;
       let phi = 0;
       for (let i = 0; i < n; i++) {
-        if (i > 0) phi += sigma * gaussPair(rand)[0];
+        if (i > 0) phi += sigma * nextGauss();
         const c = Math.cos(phi);
         const sn = Math.sin(phi);
         const zr = input.samples[i * 2] - meanR;
@@ -64,7 +73,7 @@ const phaseNoise: BlockDef = {
     const hx = hilbertTransform(x, n);
     let phi = 0;
     for (let i = 0; i < n; i++) {
-      if (i > 0) phi += sigma * gaussPair(rand)[0];
+      if (i > 0) phi += sigma * nextGauss();
       const xr = x[i] - mean;
       samples[i * 2] = xr * Math.cos(phi) - hx[i] * Math.sin(phi) + mean;
     }

@@ -54,13 +54,14 @@ npm run test:e2e    # Playwright browser tests (tests/e2e.spec.ts; auto-starts v
   — run `npx playwright install chromium` after a version bump. Headless
   tests use `chromium_headless_shell`; headed/debug runs use the full
   `chromium` build. Artifacts (trace on failure) land in `test-results/`.
-- `tests/e2e.spec.ts` (7 tests) covers the previously hand-verified browser
+- `tests/e2e.spec.ts` (8 tests) covers the previously hand-verified browser
   behaviors: STFT→Waterfall wiring via drag-connect and wire tool, waterfall
   canvas rendering (pixel check), waterfall autoscale/wheel/drag-pan/pans-y +
   per-gesture undo, waterfall color stability across pan/zoom (whole-
   spectrogram calibration), cross-domain rejection toast + red ring, one-step knob/
   node drags, coalesced name/Fs edits, Alt+F/E menus, add-block chords,
-  undo/redo disabled states, Reset/Import undo. See `PLAYWRIGHT.md` for the
+  undo/redo disabled states, Reset/Import undo, and QAM→Constellation wiring
+  with a cyan-pixel-class render check. See `PLAYWRIGHT.md` for the
   selector/accessibility traps (chorded menu items get spaces in their
   accessible name — use the `menuName()` helper; `addInitScript` has no
   module scope; drag newly added nodes apart before interacting).
@@ -72,14 +73,16 @@ npm run test:e2e    # Playwright browser tests (tests/e2e.spec.ts; auto-starts v
 - There is no test framework; both scripts are hand-rolled assertion suites
   with `check()` + non-zero exit on failure. Plain `node` fails on the
   extensionless imports, so both run through `npx -y tsx`.
-- `scripts/smoke.ts` (479 checks) asserts engine correctness (AM math vs
+- `scripts/smoke.ts` (492 checks) asserts engine correctness (AM math vs
   closed-form reference, ASK/PSK/FSK/QAM symbol-stream closed forms, cycle detection,
   partial graphs, FFT/STFT peaks and
   round-trips, domain mismatch, FFT vs naive-DFT reference, complex
   add/multiply closed forms, complex FFT/IFFT round-trip, analytic signal,
-  complex lowpass/delay/awgn/resampler/phaseNoise paths, evaluate
+  complex lowpass/delay/awgn/resampler/phaseNoise paths, FM non-unit-carrier
+  amplitude, evaluate
   robustness: edge handling, exception containment, last-wins, determinism)
-  plus persistence (`parseDoc` / `maxIdCounter`, settings clamping,
+  plus persistence (`parseDoc` / `maxIdCounter`, parseDoc graph hardening,
+  settings clamping, viewport bounds,
   `writeDoc` quota errors) and pure history helpers.
 - `scripts/store-smoke.ts` (36 checks) exercises the live Zustand store:
   add/undo/redo, one step per gesture (knob/node drag), 400 ms coalescing for
@@ -379,8 +382,15 @@ output is the textbook positive-frequency analytic signal; a tone's FFT
 energy lands in the positive-frequency half), and the output carries
 `complex: true`. Complex input (or inputs shorter
 than 2 samples, where the 63-tap estimate is meaningless) short-circuits to
-an exact passthrough copy. Edge caveat: reflect padding makes the first/last
+an exact passthrough copy that preserves the input's `complex` flag (a real
+short input keeps the flag absent, unlike the main path). Edge caveat:
+reflect padding makes the first/last
 ~(taps−1)/2 samples of the imaginary part deviate from ideal quadrature.
+Kernel accuracy caveat (shared with `phaseNoise`): the 63-tap Hann kernel's
+main lobe (≈ 4π/62 rad/sample) has not decayed at low frequencies — at the
+default Fs = 100 kHz the transform is accurate mid-band (|H| = 1.0004 at
+10 kHz) but weak near DC (|H| ≈ 0.57 at 1 kHz), so quadrature accuracy
+degrades for tones below ~5 kHz and negative-bin leakage grows accordingly.
 
 `awgn` adds per-sample white Gaussian noise `y = x + σ·g[n]` to its input
 (Box-Muller over a seeded mulberry32 — the same PRNG/pairing as
@@ -603,7 +613,8 @@ exist). Planned block
 letters: noise `n p` pink / `n b` brown (AWGN `n a` shipped); digital
 modulation as **separate blocks** (user decision) — `m k` ASK shipped
 (keying), `m p` PSK shipped, `m f` FSK shipped, `m q` QAM shipped;
-`m o` OFDM remains planned follow-up work (analog FM would take `m m`);
+`m o` OFDM remains planned follow-up work (analog FM is shipped as
+`m m` — `fmModulator` holds the `m` letter in the `modulation` category);
 filters `f l` lowpass / `f h`
 highpass / `f b` bandpass / `f n` notch / `f r` FIR; channel `c r` Rayleigh / `c i` Rician / `c m` multipath / `c f` CFO /
 `c q` IQ imbalance / `c x` nonlinearity (`c d` delay / `c a` AWGN / `c p`
@@ -698,6 +709,13 @@ noise, filters, and channel impairments work on the complex engine.
   the graph as pretty-printed JSON (`rf-sim-graph.json`); Import reads a file,
   validates with `parseDoc`, and `loadGraph` swaps in the graph (counter
   restored via `maxIdCounter`); toasts report success or failure reason.
+  **Doc hardening (parseDoc):** beyond field validation, `parseDoc` drops
+  nodes whose `blockType` is not in the registry, keeps only the first of
+  duplicate node ids, drops edges whose source/target node did not survive,
+  and rejects edges whose `sourceHandle`/`targetHandle` is present but not a
+  non-empty string — a crafted import cannot inject unknown node types,
+  phantom ids, or `undefined`-valued input keys (dropped ids are excluded
+  from `maxIdCounter`).
   **Settings are clamped at the trust boundary:** `clampSettings`
   (`persistence.ts`) bounds sampleRate to 2 kHz–1 MHz and duration to
   1 ms–10 s (matching the Toolbar's input limits); it is applied in
@@ -728,10 +746,13 @@ noise, filters, and channel impairments work on the complex engine.
   stored manual window entirely (`view: null`, and `panY` with it), so
   the button also doubles
   as an escape hatch from a bad zoom — the next disable re-captures a
-   fresh Y range from the full span. `parseDoc` sanitizes `plot` per
+    fresh Y range from the full span. `parseDoc` sanitizes `plot` per
    node (drops inverted/non-finite Y pairs, and drops the whole `view`
    when `start >= end` or either bound is non-finite — an inverted/zero
-   span would produce Infinity canvas coords and a blank plot) and
+   span would produce Infinity canvas coords and a blank plot; the plot
+   components' `clampedView` additionally clamp the view to a minimum
+   span of extent/500, so a stored view pinned at the right edge renders
+   the last extent/500 of data instead of a zero-span blank) and
    silently drops malformed
    values (old docs without `plot` or `yMin`/`yMax` load as before, so no
    version bump was needed). `WaterfallPlot` uses the same `view` fields with

@@ -20,8 +20,9 @@ function clamp(v: number, lo: number, hi: number): number {
 }
 
 function clampedView(view: PersistedPlot['view'], extent: number): { start: number; end: number } {
-  const start = clamp(view?.start ?? 0, 0, extent);
-  const end = clamp(view?.end ?? extent, start + extent / 500, extent);
+  const minSpan = extent / 500;
+  const start = clamp(view?.start ?? 0, 0, Math.max(0, extent - minSpan));
+  const end = clamp(view?.end ?? extent, start + minSpan, extent);
   return { start, end };
 }
 
@@ -41,13 +42,16 @@ function yRangeOf(signal: Signal, x0: number, x1: number): { yMin: number; yMax:
   let yMin = Infinity;
   let yMax = -Infinity;
   const statStride = Math.max(1, Math.floor((i1 - i0) / 2000));
+  const complex = signal.complex === true;
   for (let i = i0; i <= i1; i += statStride) {
     const vr = signal.samples[i * 2];
-    const vi = signal.samples[i * 2 + 1];
     if (vr < yMin) yMin = vr;
     if (vr > yMax) yMax = vr;
-    if (vi < yMin) yMin = vi;
-    if (vi > yMax) yMax = vi;
+    if (complex) {
+      const vi = signal.samples[i * 2 + 1];
+      if (vi < yMin) yMin = vi;
+      if (vi > yMax) yMax = vi;
+    }
   }
   if (!Number.isFinite(yMin) || !Number.isFinite(yMax)) {
     yMin = -1;

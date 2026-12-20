@@ -20,8 +20,9 @@ function clamp(v: number, lo: number, hi: number): number {
 }
 
 function clampedView(view: PersistedPlot['view'], fMin: number, fMax: number): { start: number; end: number } {
-  const start = clamp(view?.start ?? fMin, fMin, fMax);
-  const end = clamp(view?.end ?? fMax, start + (fMax - fMin) / 500, fMax);
+  const minSpan = (fMax - fMin) / 500;
+  const start = clamp(view?.start ?? fMin, fMin, fMax - minSpan);
+  const end = clamp(view?.end ?? fMax, start + minSpan, fMax);
   return { start, end };
 }
 

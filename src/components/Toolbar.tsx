@@ -72,12 +72,14 @@ export function Toolbar() {
   const { screenToFlowPosition, setViewport: setFlowViewport, fitView } = useReactFlow();
   const [open, setOpen] = useState<MenuId | null>(null);
   const [keyOpen, setKeyOpen] = useState(false);
-  const [fsDraft, setFsDraft] = useState<string | null>(null);
-  const [durDraft, setDurDraft] = useState<string | null>(null);
+  const [drafts, setDrafts] = useState<{ fs: string | null; dur: string | null; fsAt: number; durAt: number }>({
+    fs: null,
+    dur: null,
+    fsAt: 0,
+    durAt: 0,
+  });
   const barRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const fsRef = useRef<HTMLInputElement>(null);
-  const durRef = useRef<HTMLInputElement>(null);
 
   const blocks = useMemo(() => listBlocks(), []);
   const categories = orderedCategories(blocks);
@@ -162,26 +164,27 @@ export function Toolbar() {
     return () => window.clearTimeout(t);
   }, [open, keyOpen, close]);
 
-  useEffect(() => {
-    if (document.activeElement !== fsRef.current) setFsDraft(null);
-  }, [settings.sampleRate]);
-
-  useEffect(() => {
-    if (document.activeElement !== durRef.current) setDurDraft(null);
-  }, [settings.duration]);
+  const setFsDraft = (v: string) => setDrafts({ fs: v, dur: drafts.dur, fsAt: settings.sampleRate, durAt: drafts.durAt });
+  const setDurDraft = (v: string) => setDrafts({ fs: drafts.fs, dur: v, fsAt: drafts.fsAt, durAt: settings.duration });
+  const fsShown = drafts.fs !== null && drafts.fsAt === settings.sampleRate ? drafts.fs : settings.sampleRate;
+  const durShown = drafts.dur !== null && drafts.durAt === settings.duration ? drafts.dur : Math.round(settings.duration * 1000);
 
   const commitFs = () => {
-    if (fsDraft === null) return;
-    const v = Number(fsDraft);
+    if (drafts.fs === null) return;
+    const v = Number(drafts.fs);
     if (Number.isFinite(v) && v >= MIN_SAMPLE_RATE && v <= MAX_SAMPLE_RATE) setSettings({ sampleRate: v });
-    setFsDraft(null);
+    setDrafts({ fs: null, dur: drafts.dur, fsAt: drafts.fsAt, durAt: drafts.durAt });
   };
 
   const commitDur = () => {
-    if (durDraft === null) return;
-    const ms = Number(durDraft);
+    if (drafts.dur === null) return;
+    const ms = Number(drafts.dur);
     if (Number.isFinite(ms) && ms >= MIN_DURATION * 1000 && ms <= MAX_DURATION * 1000) setSettings({ duration: ms / 1000 });
-    setDurDraft(null);
+    setDrafts({ fs: drafts.fs, dur: null, fsAt: drafts.fsAt, durAt: drafts.durAt });
+  };
+
+  const clearDrafts = () => {
+    setDrafts({ fs: null, dur: null, fsAt: 0, durAt: 0 });
   };
 
   const onImportFile = (e: ChangeEvent<HTMLInputElement>) => {
@@ -199,6 +202,7 @@ export function Toolbar() {
         }
         loadGraph(doc);
         if (doc.viewport) setFlowViewport(doc.viewport);
+        clearDrafts();
         showToast('graph imported');
       })
       .catch(() => showToast('import failed: could not read file'));
@@ -253,6 +257,7 @@ export function Toolbar() {
                 close();
                 if (window.confirm('Reset the graph to the default example? Your current graph will be replaced.')) {
                   resetGraph();
+                  clearDrafts();
                   requestAnimationFrame(() => fitView({ padding: 0.15 }));
                 }
               }}
@@ -286,6 +291,7 @@ export function Toolbar() {
               disabled={!canUndo}
               onClick={() => {
                 undo();
+                clearDrafts();
                 close();
               }}
             >
@@ -297,6 +303,7 @@ export function Toolbar() {
               disabled={!canRedo}
               onClick={() => {
                 redo();
+                clearDrafts();
                 close();
               }}
             >
@@ -356,10 +363,9 @@ export function Toolbar() {
       <div className="toolbar-group">
         <span className="toolbar-label">Fs</span>
         <input
-          ref={fsRef}
           className="tinput"
           type="number"
-          value={fsDraft ?? settings.sampleRate}
+          value={fsShown}
           min={MIN_SAMPLE_RATE}
           max={MAX_SAMPLE_RATE}
           step={10000}
@@ -375,10 +381,9 @@ export function Toolbar() {
       <div className="toolbar-group">
         <span className="toolbar-label">duration</span>
         <input
-          ref={durRef}
           className="tinput"
           type="number"
-          value={durDraft ?? Math.round(settings.duration * 1000)}
+          value={durShown}
           min={MIN_DURATION * 1000}
           max={MAX_DURATION * 1000}
           step={1}
